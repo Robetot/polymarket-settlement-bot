@@ -148,7 +148,7 @@ mocked. This is shown two ways, both logged in `audit/offline-test-log.txt`:
    test passed only by reaching the network or if any network attempt was made. CI runs it on
    every push and PR.
 2. **Kernel-level block** — the same suite run inside `unshare -rn`, a new network namespace
-   with no interfaces at all, so nothing can leave the process even outside Python.
+   with only loopback and no route out, so nothing can leave the process even outside Python.
 
 ## Security review (final commit)
 
