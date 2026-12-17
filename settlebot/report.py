@@ -37,11 +37,12 @@ def report(ex: PaperExchange) -> str:
         if slip:
             lines.append(f"avg entry price vs best ask at decision: {sum(slip) / len(slip) * 100:+.3f}c")
 
-    f = db.execute("SELECT liquidity, COUNT(*) n, SUM(size) sz, SUM(size*price) notional, SUM(fee) fee "
-                   "FROM fills GROUP BY liquidity").fetchall()
+    # fills store integer millionths; convert in SQL (aliases are not ledger column names)
+    f = db.execute("SELECT liquidity, COUNT(*) n, SUM(size) / 1e6 sz, SUM(size * price) / 1e12 notional_usd, "
+                   "SUM(fee) / 1e6 fee_usd FROM fills GROUP BY liquidity").fetchall()
     for r in f:
-        lines.append(f"{r['liquidity']} fills: {r['n']}  shares {r['sz']:,.2f}  notional ${r['notional']:,.2f}  "
-                     f"fees ${r['fee']:,.5f}")
+        lines.append(f"{r['liquidity']} fills: {r['n']}  shares {r['sz']:,.2f}  notional ${r['notional_usd']:,.2f}  "
+                     f"fees ${r['fee_usd']:,.5f}")
 
     pos = db.execute("SELECT * FROM positions").fetchall()
     settled = [p for p in pos if p["status"] == "settled"]
@@ -63,8 +64,8 @@ def report(ex: PaperExchange) -> str:
         wins = sum(1 for p in done if p["realized"] > 1e-9)
         lines.append(f"finished trades: {len(done)}  profitable {wins}  win rate {wins / len(done):.2%}  "
                      f"(settled and sold-early together)")
-    total_real = float(db.execute("SELECT COALESCE(SUM(realized), 0) FROM positions").fetchone()[0])
-    part = float(db.execute("SELECT COALESCE(SUM(realized), 0) FROM positions WHERE status = 'open'").fetchone()[0])
+    total_real = float(db.execute("SELECT COALESCE(SUM(realized), 0) / 1e6 FROM positions").fetchone()[0])
+    part = float(db.execute("SELECT COALESCE(SUM(realized), 0) / 1e6 FROM positions WHERE status = 'open'").fetchone()[0])
     lines.append(f"realized P&L, all positions: ${total_real:,.2f}"
                  + (f" (includes ${part:,.2f} from partial sells of still-open positions)" if abs(part) > 1e-9 else ""))
     exits = db.execute("SELECT reason, COUNT(*) n FROM orders WHERE purpose = 'exit' GROUP BY reason").fetchall()

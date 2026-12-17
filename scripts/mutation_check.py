@@ -2,7 +2,8 @@
 
 Each mutation deliberately breaks one safeguard in a throwaway copy of the repo, then runs the
 offline test suite. A mutation is "killed" if the suite fails (or hangs past the timeout), and
-"SURVIVED" if every test still passes, which would mean no test guards that safeguard.
+"SURVIVED" if every test still passes, which would mean no test guards that safeguard. Under each
+killed mutation the log names the tests that failed and the error each one raised.
 
     python3 scripts/mutation_check.py              # prints a table, exit 1 if any survived
     python3 scripts/mutation_check.py > audit/mutation-log.txt
@@ -12,6 +13,7 @@ Standard library only. The repo itself is never modified.
 from __future__ import annotations
 
 import os
+import re
 import platform
 import shutil
 import subprocess
@@ -23,7 +25,27 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 TIMEOUT = 180
 
 # (audit ids, file, exact text to replace, replacement, what the mutation breaks)
+# DB-FK and DB-MIG are the follow-ups from the database review (foreign keys, v3 migration), not audit IDs.
 MUTATIONS = [
+    ("AUD-033", "settlebot/exchange.py", "return int((Decimal(str(x)) * U).to_integral_value(rounding=ROUND_HALF_EVEN))",
+     "return int(x * U)", "convert money through floats (truncating)"),
+    ("AUD-033", "settlebot/exchange.py", "    if twice > d or (twice == d and q % 2):\n        q += 1\n", "",
+     "round partial-sell cost basis down instead of half-even"),
+    ("AUD-033", "settlebot/exchange.py", "        if cash != log_sum:", "        if abs(cash - log_sum) > 10_000:",
+     "let the cash check tolerate a cent of drift"),
+    ("DB-FK", "settlebot/exchange.py",
+     '        self.db.execute("PRAGMA busy_timeout=30000")     # `report` while `run` writes waits, doesn\'t fail\n'
+     '        self.db.execute("PRAGMA foreign_keys=ON")\n',
+     '        self.db.execute("PRAGMA busy_timeout=30000")     # `report` while `run` writes waits, doesn\'t fail\n',
+     "leave foreign keys unenforced"),
+    ("DB-FK", "settlebot/exchange.py", "            orphans = raw.execute(\"PRAGMA foreign_key_check\").fetchall()\n            if orphans:\n                raise",
+     "            orphans = []\n            if orphans:\n                raise", "migrate rows that point to missing orders"),
+    ("DB-MIG", "settlebot/exchange.py", '            raw.execute("BEGIN IMMEDIATE")\n', "",
+     "run the v3 migration outside one transaction"),
+    ("DB-MIG", "settlebot/exchange.py", "                if abs(cash[0] - log) > LEGACY_TOLERANCE_U:",
+     "                if False:", "migrate books whose cash doesn't match the cash log"),
+    ("AUD-013", ".github/workflows/tests.yml", "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+     "actions/checkout@v4", "use a movable tag instead of a commit"),
     ("AUD-014", "settlebot/http.py", 'if p.scheme != "https" or not p.hostname:', "if not p.hostname:",
      "allow plain http URLs"),
     ("AUD-021", "settlebot/http.py", "        require_https(newurl)\n", "",
@@ -55,15 +77,16 @@ MUTATIONS = [
     ("AUD-017", "settlebot/config.py", 'if host != "api.pandascore.co":', "if False:",
      "send the PandaScore token to any host"),
     ("AUD-004", "settlebot/exchange.py",
-     '            self._log_cash(starting_cash, "deposit (paper bankroll)")\n            self.db.commit()',
-     '            self._log_cash(starting_cash, "deposit (paper bankroll)")',
+     '            self._log_cash(start_u, "deposit (paper bankroll)")\n            self.db.commit()',
+     '            self._log_cash(start_u, "deposit (paper bankroll)")',
      "don't commit the initial deposit"),
     ("AUD-009", "settlebot/exchange.py", '            self.db.execute("PRAGMA journal_mode=WAL")', "            pass",
      "no WAL journal"),
-    ("AUD-010", "settlebot/exchange.py", '        self.db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")', "        pass",
+    ("AUD-010", "settlebot/exchange.py", 'self.db.executescript(SCHEMA + f"PRAGMA user_version = {SCHEMA_VERSION};")',
+     "self.db.executescript(SCHEMA)",
      "don't record the schema version"),
-    ("AUD-034", "settlebot/exchange.py", "if abs(log_sum - self.cash) > 1e-6:", "if False:",
-     "skip the cash reconciliation"),
+    ("AUD-034", "settlebot/exchange.py", 'if status == "open" and net != shares:', "if False:",
+     "skip the shares-vs-fills reconciliation"),
     ("AUD-054", "settlebot/exchange.py", 'if ok != "ok":', "if False:",
      "skip the backup integrity check"),
     ("AUD-006", "settlebot/exchange.py", 'n = self.db.execute("DELETE FROM observations WHERE ts < ?", (cutoff,)).rowcount',
@@ -102,23 +125,48 @@ MUTATIONS = [
 CONTROLS = {"(control: harmless edit)"}
 
 
-def run_suite(cwd: str) -> tuple[str, float]:
+def run_suite(cwd: str) -> tuple[str, float, list[str]]:
+    """Run the suite. Returns (result, seconds, which tests failed and why)."""
     t0 = time.monotonic()
     try:
         r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", "."], cwd=cwd,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=TIMEOUT)
-        return ("killed" if r.returncode else "SURVIVED"), time.monotonic() - t0
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=TIMEOUT)
+        return ("killed" if r.returncode else "SURVIVED"), time.monotonic() - t0, failures(r.stdout)
     except subprocess.TimeoutExpired:
-        return "killed (timeout)", time.monotonic() - t0
+        return "killed (timeout)", time.monotonic() - t0, [f"suite did not finish within {TIMEOUT}s"]
+
+
+def failures(out: str) -> list[str]:
+    """Pull 'test name: exception line' for each failed test out of unittest's output."""
+    found: list[str] = []
+    blocks = re.split(r"^={50,}$", out, flags=re.M)
+    for b in blocks:
+        m = re.search(r"^(FAIL|ERROR): (\S+) \(([\w.]+)\)", b, re.M)
+        if not m:
+            continue
+        parts = b.split("-" * 70)
+        lines = [l for l in (parts[1] if len(parts) > 1 else "").strip().splitlines() if l.strip()]
+        exc = [l for l in lines if re.match(r"[A-Za-z_][\w.]*(Error|Exception|Exit|Interrupt|Expired)\b", l)]
+        why = (exc[-1] if exc else lines[-1] if lines else "").strip()
+        if len(why) > 140:
+            why = why[:137] + "..."
+        dotted = m.group(3)
+        if dotted.endswith("." + m.group(2)):  # Python 3.11+ prints module.Class.test, older module.Class
+            dotted = dotted[: -len(m.group(2)) - 1]
+        cls = dotted.rsplit(".", 1)[-1]
+        found.append(f"{m.group(1)} {cls}.{m.group(2)}: {why}")
+    return found
 
 
 def main() -> int:
     head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     print(f"mutation check  commit {head or '?'}  python {platform.python_version()}  "
           f"{time.strftime('%Y-%m-%d %H:%M:%SZ', time.gmtime())}")
-    base, secs = run_suite(ROOT)
+    base, secs, base_fail = run_suite(ROOT)
     print(f"baseline (no mutation): {'tests pass' if base == 'SURVIVED' else 'TESTS FAIL'}  {secs:.1f}s")
     if base != "SURVIVED":
+        for f in base_fail:
+            print("   ", f)
         return 2
     bad = 0
     for ids, path, old, new, what in MUTATIONS:
@@ -134,14 +182,15 @@ def main() -> int:
                 continue
             with open(fp, "w") as f:
                 f.write(src.replace(old, new))
-            if path.endswith(".yml"):
-                result, secs = ("killed" if run_suite(work)[0] != "SURVIVED" else "SURVIVED"), 0.0
-            else:
-                result, secs = run_suite(work)
+            result, secs, why = run_suite(work)
         expected = "SURVIVED" if what in CONTROLS else "killed"
         ok = result.startswith(expected)
         bad += 0 if ok else 1
         print(f"{result:<17} {ids:<8} {path:<38} {what}" + ("" if ok else "   <-- UNEXPECTED"))
+        for f in why[:4]:
+            print(f"      caught by  {f}")
+        if len(why) > 4:
+            print(f"      ... and {len(why) - 4} more failing tests")
     real = len(MUTATIONS) - len(CONTROLS)
     print(f"\n{real} mutations of safeguards, {len(CONTROLS)} control; unexpected results: {bad}")
     return 1 if bad else 0

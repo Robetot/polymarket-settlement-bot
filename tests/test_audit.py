@@ -262,9 +262,9 @@ class TestStorage(unittest.TestCase):
         ex.db.close()
 
     def test_aud010_old_database_is_migrated(self):
-        from settlebot.exchange import SCHEMA
+        from settlebot.exchange import SCHEMA_V1
         db = sqlite3.connect(self.path)
-        db.executescript(SCHEMA)  # v1 tables, no user_version
+        db.executescript(SCHEMA_V1)  # v1 tables (dollars as floats), no user_version
         db.execute("INSERT INTO account VALUES ('cash', 900), ('starting_cash', 1000)")
         db.execute("INSERT INTO cash_log (ts, delta, balance, reason) VALUES ('t', 900, 900, 'x')")
         db.commit()
@@ -291,7 +291,8 @@ class TestStorage(unittest.TestCase):
         dest = ex.backup(os.path.join(self.dir, "b", "copy.db"))
         ex.db.close()
         db = sqlite3.connect(dest)
-        self.assertEqual(db.execute("SELECT value FROM account WHERE key='cash'").fetchone()[0], 1000.0)
+        # stored as integer millionths of a dollar
+        self.assertEqual(db.execute("SELECT value FROM account WHERE key='cash'").fetchone()[0], 1_000_000_000)
         db.close()
 
     def test_aud054_backup_fails_loudly_if_copy_is_corrupt(self):
@@ -468,6 +469,14 @@ class TestWorkflows(unittest.TestCase):
         self.assertRegex(wf, r"(?m)^on:\s*\n(\s+push:.*\n)(\s+pull_request:)")
         self.assertIn("unittest discover", wf)
 
+    def test_aud013_actions_pinned_to_commit_sha(self):
+        import re
+        for name in ("tests.yml", "live-paper-test.yml"):
+            uses = re.findall(r"(?m)^\s*-?\s*uses:\s*(\S+)", self.read(name))
+            self.assertTrue(uses, name)
+            for u in uses:
+                self.assertRegex(u, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$", f"{name}: {u} is not pinned to a commit")
+
     def test_aud002_no_masked_failures(self):
         for name in ("tests.yml", "live-paper-test.yml"):
             wf = self.read(name)
@@ -523,3 +532,21 @@ class TestCli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMutationHarness(unittest.TestCase):
+    def test_mutation_log_names_each_failing_test_and_its_error(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "mutation_check", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                           "scripts", "mutation_check.py"))
+        mc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mc)
+        sep, dash = "=" * 70, "-" * 70
+        out = (f"F.E\n{sep}\nFAIL: test_a (tests.test_x.TestA.test_a)\n{dash}\nTraceback (most recent call last):\n"
+               f'  File "x.py", line 1, in test_a\nAssertionError: 1 != 2\n\n{sep}\n'
+               f"ERROR: test_b (tests.test_x.TestB)\n{dash}\nTraceback (most recent call last):\n"
+               f'  File "x.py", line 9\nsettlebot.http.HttpError: refusing non-https URL\n\n{dash}\n'
+               f"Ran 3 tests in 0.1s\n\nFAILED (failures=1, errors=1)\n")
+        self.assertEqual(mc.failures(out), ["FAIL TestA.test_a: AssertionError: 1 != 2",
+                                            "ERROR TestB.test_b: settlebot.http.HttpError: refusing non-https URL"])
