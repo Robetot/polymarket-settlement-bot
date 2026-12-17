@@ -262,9 +262,9 @@ class TestStorage(unittest.TestCase):
         ex.db.close()
 
     def test_aud010_old_database_is_migrated(self):
-        from settlebot.exchange import SCHEMA
+        from settlebot.exchange import SCHEMA_V1
         db = sqlite3.connect(self.path)
-        db.executescript(SCHEMA)  # v1 tables, no user_version
+        db.executescript(SCHEMA_V1)  # v1 tables (dollars as floats), no user_version
         db.execute("INSERT INTO account VALUES ('cash', 900), ('starting_cash', 1000)")
         db.execute("INSERT INTO cash_log (ts, delta, balance, reason) VALUES ('t', 900, 900, 'x')")
         db.commit()
@@ -291,7 +291,8 @@ class TestStorage(unittest.TestCase):
         dest = ex.backup(os.path.join(self.dir, "b", "copy.db"))
         ex.db.close()
         db = sqlite3.connect(dest)
-        self.assertEqual(db.execute("SELECT value FROM account WHERE key='cash'").fetchone()[0], 1000.0)
+        # stored as integer millionths of a dollar
+        self.assertEqual(db.execute("SELECT value FROM account WHERE key='cash'").fetchone()[0], 1_000_000_000)
         db.close()
 
     def test_aud054_backup_fails_loudly_if_copy_is_corrupt(self):
