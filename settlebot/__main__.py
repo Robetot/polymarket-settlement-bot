@@ -76,7 +76,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("scan", help="one scan pass")
     s.add_argument("--record", action="store_true", help="place paper orders in the paper account (default: dry run)")
-    sub.add_parser("run", help="loop forever: manage orders/positions, settle, scan, place paper orders")
+    r = sub.add_parser("run", help="loop: manage orders/positions, settle, scan, place paper orders")
+    r.add_argument("--minutes", type=float, default=0, help="stop after this many minutes (default: run forever)")
     sub.add_parser("manage", help="one pass: match resting orders, run exits, settle resolved markets")
     sub.add_parser("settle", help="same as manage (kept for compatibility)")
     o = sub.add_parser("orders", help="list open paper orders")
@@ -123,7 +124,8 @@ def main(argv: list[str] | None = None) -> int:
     log = logging.getLogger("settlebot")
     last_scan = 0.0
     tick = min(cfg["manage_interval_sec"], cfg["scan_interval_sec"])
-    while not stop["flag"]:
+    deadline = time.time() + a.minutes * 60 if a.minutes > 0 else None
+    while not stop["flag"] and (deadline is None or time.time() < deadline):
         t0 = time.time()
         try:
             m = eng.manage()
@@ -140,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
                          len(res.traded), eng.ex.equity())
             except Exception:
                 log.exception("scan failed; retrying next cycle")
-        while not stop["flag"] and time.time() - t0 < tick:
+        while not stop["flag"] and time.time() - t0 < tick and (deadline is None or time.time() < deadline):
             time.sleep(1)
     log.info("stopped")
     return 0

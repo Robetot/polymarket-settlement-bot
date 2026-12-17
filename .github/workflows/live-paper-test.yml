@@ -1,0 +1,107 @@
+name: Live paper test
+
+# Manual only: Actions tab -> "Live paper test" -> Run workflow.
+# Reads live Polymarket data and trades on the simulated paper exchange. No real orders, no keys.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "Paper session length in minutes (1-30)"
+        default: "5"
+        required: true
+      entry_mode:
+        description: "Entry style"
+        type: choice
+        options: [taker, maker]
+        default: taker
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-paper-test
+  cancel-in-progress: false
+
+jobs:
+  live-paper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SETTLEBOT_DB: data/settlebot.db
+      PANDASCORE_TOKEN: ${{ secrets.PANDASCORE_TOKEN }}   # optional; esports stays "unknown" without it
+      MINUTES: ${{ github.event.inputs.minutes }}
+      ENTRY_MODE: ${{ github.event.inputs.entry_mode }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Prepare config
+        run: |
+          case "$MINUTES" in ''|*[!0-9]*) MINUTES=5;; esac
+          [ "$MINUTES" -gt 30 ] && MINUTES=30
+          [ "$MINUTES" -lt 1 ] && MINUTES=1
+          echo "MINUTES=$MINUTES" >> "$GITHUB_ENV"
+          case "$ENTRY_MODE" in maker) ;; *) ENTRY_MODE=taker;; esac
+          cp ci/live-test.toml config.toml
+          printf '\n[entry]\nmode = "%s"\n' "$ENTRY_MODE" >> config.toml
+          mkdir -p data out
+
+      - name: Offline tests
+        run: python -m unittest discover -s tests -t . 2>&1 | tee out/tests.txt
+
+      - name: Can we reach the data sources?
+        continue-on-error: true
+        run: |
+          for u in \
+            "https://gamma-api.polymarket.com/markets?limit=1" \
+            "https://clob.polymarket.com/" \
+            "https://data-api.binance.vision/api/v3/ping" \
+            "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard" \
+            "https://www.federalreserve.gov/feeds/press_monetary.xml" \
+            "https://www.bankofengland.co.uk/rss/news" \
+            "https://www.boj.or.jp/en/index.htm"; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$u" || echo ERR)
+            echo "$code  $u"
+          done | tee out/reachability.txt
+
+      - name: Live scan (dry run, every in-band market and why)
+        continue-on-error: true
+        run: python -m settlebot -c config.toml scan 2>&1 | tee out/scan.txt
+
+      - name: Paper trading session
+        run: python -m settlebot -c config.toml run --minutes "$MINUTES" 2>&1 | tee out/session.log
+
+      - name: Final manage pass, report, orders, positions
+        if: always()
+        run: |
+          python -m settlebot -c config.toml manage    > out/manage.txt 2>&1 || true
+          python -m settlebot -c config.toml report    > out/report.txt 2>&1 || true
+          python -m settlebot -c config.toml orders --all > out/orders.txt 2>&1 || true
+          python -m settlebot -c config.toml positions > out/positions.txt 2>&1 || true
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## Live paper test ($MINUTES min, entry: $ENTRY_MODE)"
+            echo "Paper only. Simulated orders against live Polymarket books; no real orders were sent."
+            echo; echo "### Data sources"; echo '```'; cat out/reachability.txt 2>/dev/null; echo '```'
+            echo "### Report"; echo '```'; cat out/report.txt 2>/dev/null; echo '```'
+            echo "### Positions"; echo '```'; cat out/positions.txt 2>/dev/null; echo '```'
+            echo "### Orders (latest 50)"; echo '```'; head -c 20000 out/orders.txt 2>/dev/null; echo '```'
+            echo "### Scan (first 120 lines)"; echo '```'; head -n 120 out/scan.txt 2>/dev/null; echo '```'
+            echo "### Errors in session log"; echo '```'; grep -E "ERROR|WARNING|Traceback" out/session.log | head -n 40; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-paper-test-${{ github.run_number }}
+          path: |
+            out/
+            data/settlebot.db
+          retention-days: 14

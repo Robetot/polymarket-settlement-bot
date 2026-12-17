@@ -1,0 +1,6 @@
+# Config for the GitHub Actions live paper test. Paper only: the bot has no real-order code.
+mode = "paper"
+db_path = "data/settlebot.db"
+log_level = "INFO"
+scan_interval_sec = 60
+manage_interval_sec = 30
