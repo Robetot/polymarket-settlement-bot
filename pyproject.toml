@@ -1,0 +1,16 @@
+[project]
+name = "settlebot"
+version = "0.1.0"
+description = "Paper-trading bot for Polymarket outcomes already decided and settling within 24h"
+requires-python = ">=3.11"
+dependencies = []  # standard library only
+
+[project.scripts]
+settlebot = "settlebot.__main__:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["settlebot*"]

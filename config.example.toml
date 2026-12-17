@@ -1,0 +1,50 @@
+# Copy to config.toml and edit. Anything left out falls back to the defaults in settlebot/config.py.
+mode = "paper"                 # only paper is supported; the bot has no order-placing code
+db_path = "data/settlebot.db"
+log_level = "INFO"
+scan_interval_sec = 120
+settle_interval_sec = 600
+
+[scan]
+horizon_hours = 24             # only markets settling within this many hours
+lookback_hours = 48            # also markets whose end date passed but haven't resolved yet
+min_price = 0.985              # outcome's ask must be at least this
+max_price = 0.998              # never pay more than this per share
+min_liquidity = 1000
+
+[rules]
+red_flag_phrases = [
+  "at the sole discretion", "at its discretion", "consensus of credible reporting",
+  "credible reporting", "subjective", "may be resolved at", "ambiguous", "clarification",
+]
+skip_uma_statuses = ["disputed", "challenged"]
+max_resolution_lag_hours = 72
+
+[risk]
+bankroll_usd = 1000
+max_bet_fraction = 0.02        # per-bet cap = 2% of bankroll
+max_bet_usd = 50
+min_bet_usd = 5
+max_event_fraction = 0.04      # all markets of one event together
+max_family_fraction = 0.10     # e.g. all crypto bets together (they move as one)
+max_open_fraction = 0.50
+min_edge_after_fees = 0.001    # 0.1c per share after fees
+
+[fees]
+default_rate = 0.05            # used only when a fee-enabled market has no feeSchedule
+default_exponent = 1
+
+[checkers.crypto]
+enabled = true
+klines_url = "https://data-api.binance.vision/api/v3/klines"
+touch_buffer_pct = 0.0
+
+[checkers.sports]
+enabled = true
+
+[checkers.esports]
+enabled = true                 # needs PANDASCORE_TOKEN in the environment, else never trades esports
+pandascore_token_env = "PANDASCORE_TOKEN"
+
+[checkers.central_bank]
+enabled = true

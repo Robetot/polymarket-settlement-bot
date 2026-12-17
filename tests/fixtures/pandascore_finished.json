@@ -1,0 +1,4 @@
+[{"id": 1200001, "status": "finished", "begin_at": "2026-12-16T15:05:00Z", "forfeit": false, "draw": false,
+  "opponents": [{"opponent": {"id": 1, "name": "Natus Vincere", "acronym": "NAVI"}}, {"opponent": {"id": 2, "name": "FaZe", "acronym": "FaZe"}}],
+  "winner": {"id": 2, "name": "FaZe"},
+  "results": [{"team_id": 1, "score": 1}, {"team_id": 2, "score": 2}]}]

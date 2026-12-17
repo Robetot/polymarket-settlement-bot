@@ -1,0 +1,239 @@
+"""Read-only Polymarket clients (Gamma for market metadata, CLOB for live order books)."""
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from . import http
+
+log = logging.getLogger(__name__)
+
+
+def _loads(v: Any, default: Any) -> Any:
+    if v is None:
+        return default
+    if isinstance(v, str):
+        try:
+            return json.loads(v)
+        except json.JSONDecodeError:
+            return default
+    return v
+
+
+def parse_ts(v: Any) -> datetime | None:
+    """Parse Gamma timestamps: '2026-12-17T00:00:00Z' or '2026-12-17 00:00:00+00'."""
+    if not v or not isinstance(v, str):
+        return None
+    s = v.strip().replace(" ", "T", 1)
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    elif len(s) >= 3 and s[-3] in "+-" and s[-2:].isdigit():  # '+00' -> '+00:00'
+        s = s + ":00"
+    try:
+        dt = datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _f(v: Any) -> float | None:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+@dataclass
+class Market:
+    id: str
+    question: str
+    condition_id: str
+    slug: str
+    description: str
+    outcomes: list[str]
+    outcome_prices: list[float]
+    token_ids: list[str]
+    end_date: datetime | None
+    game_start: datetime | None
+    best_bid: float | None
+    best_ask: float | None
+    liquidity: float
+    volume: float
+    accepting_orders: bool
+    closed: bool
+    active: bool
+    fees_enabled: bool
+    fee_schedule: dict | None
+    uma_statuses: list[str]
+    sports_market_type: str | None
+    resolution_source: str
+    event_id: str | None
+    event_slug: str | None
+    event_title: str | None
+    series_slug: str | None
+    neg_risk: bool
+    tick_size: float | None
+    min_size: float | None
+    raw: dict = field(repr=False, default_factory=dict)
+
+    @classmethod
+    def from_gamma(cls, d: dict) -> "Market":
+        events = d.get("events") or []
+        ev = events[0] if events else {}
+        series_slug = ev.get("seriesSlug")
+        if not series_slug and isinstance(ev.get("series"), list) and ev["series"]:
+            series_slug = ev["series"][0].get("slug")
+        return cls(
+            id=str(d.get("id")),
+            question=d.get("question") or "",
+            condition_id=d.get("conditionId") or "",
+            slug=d.get("slug") or "",
+            description=d.get("description") or "",
+            outcomes=[str(x) for x in _loads(d.get("outcomes"), [])],
+            outcome_prices=[float(x) for x in _loads(d.get("outcomePrices"), [])],
+            token_ids=[str(x) for x in _loads(d.get("clobTokenIds"), [])],
+            end_date=parse_ts(d.get("endDate")),
+            game_start=parse_ts(d.get("gameStartTime")),
+            best_bid=_f(d.get("bestBid")),
+            best_ask=_f(d.get("bestAsk")),
+            liquidity=_f(d.get("liquidityNum") or d.get("liquidity")) or 0.0,
+            volume=_f(d.get("volumeNum") or d.get("volume")) or 0.0,
+            accepting_orders=bool(d.get("acceptingOrders")),
+            closed=bool(d.get("closed")),
+            active=bool(d.get("active")),
+            fees_enabled=bool(d.get("feesEnabled")),
+            fee_schedule=_loads(d.get("feeSchedule"), None),
+            uma_statuses=[str(x).lower() for x in _loads(d.get("umaResolutionStatuses"), [])],
+            sports_market_type=d.get("sportsMarketType"),
+            resolution_source=d.get("resolutionSource") or ev.get("resolutionSource") or "",
+            event_id=str(ev["id"]) if ev.get("id") is not None else None,
+            event_slug=ev.get("slug"),
+            event_title=ev.get("title"),
+            series_slug=series_slug,
+            neg_risk=bool(ev.get("negRisk") or d.get("negRisk")),
+            tick_size=_f(d.get("orderPriceMinTickSize")),
+            min_size=_f(d.get("orderMinSize")),
+            raw=d,
+        )
+
+    @property
+    def resolved_outcome(self) -> str | None:
+        """Winning outcome once the market is closed, '50-50' for a split, else None."""
+        if not self.closed or len(self.outcome_prices) != len(self.outcomes):
+            return None
+        for name, p in zip(self.outcomes, self.outcome_prices):
+            if p >= 0.999:
+                return name
+        if all(abs(p - 0.5) < 1e-6 for p in self.outcome_prices):
+            return "50-50"
+        return None
+
+    def token_for(self, outcome: str) -> str | None:
+        for name, tok in zip(self.outcomes, self.token_ids):
+            if name.lower() == outcome.lower():
+                return tok
+        return None
+
+
+@dataclass
+class Level:
+    price: float
+    size: float
+
+
+@dataclass
+class OrderBook:
+    token_id: str
+    asks: list[Level]  # ascending price (best first)
+    bids: list[Level]  # descending price (best first)
+    timestamp: str | None = None
+
+    @classmethod
+    def from_clob(cls, token_id: str, d: dict) -> "OrderBook":
+        asks = sorted((Level(float(x["price"]), float(x["size"])) for x in d.get("asks") or []),
+                      key=lambda l: l.price)
+        bids = sorted((Level(float(x["price"]), float(x["size"])) for x in d.get("bids") or []),
+                      key=lambda l: -l.price)
+        return cls(token_id, asks, bids, d.get("timestamp"))
+
+    @property
+    def best_ask(self) -> float | None:
+        return self.asks[0].price if self.asks else None
+
+    def depth_upto(self, max_price: float) -> tuple[float, float]:
+        """(shares, usd) available at or below max_price."""
+        sh = usd = 0.0
+        for l in self.asks:
+            if l.price > max_price + 1e-9:
+                break
+            sh += l.size
+            usd += l.size * l.price
+        return sh, usd
+
+
+class Gamma:
+    def __init__(self, base_url: str, timeout: float = 15, page_size: int = 500, max_pages: int = 10):
+        self.base = base_url.rstrip("/")
+        self.timeout = timeout
+        self.page_size = page_size
+        self.max_pages = max_pages
+
+    def markets_ending_between(self, start: datetime, end: datetime) -> list[Market]:
+        out: list[Market] = []
+        seen: set[str] = set()
+        for page in range(self.max_pages):
+            rows = http.get_json(f"{self.base}/markets", {
+                "active": "true",
+                "closed": "false",
+                "end_date_min": start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "end_date_max": end.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "order": "volumeNum",
+                "ascending": "false",
+                "limit": self.page_size,
+                "offset": page * self.page_size,
+            }, timeout=self.timeout)
+            if not isinstance(rows, list) or not rows:
+                break
+            for r in rows:
+                try:
+                    m = Market.from_gamma(r)
+                except Exception as e:  # malformed row: skip, keep scanning
+                    log.debug("skip malformed market %s: %s", r.get("id"), e)
+                    continue
+                if m.id not in seen:
+                    seen.add(m.id)
+                    out.append(m)
+            if len(rows) < self.page_size:
+                break
+        return out
+
+    def market(self, market_id: str) -> Market | None:
+        d = http.get_json(f"{self.base}/markets/{market_id}", timeout=self.timeout)
+        return Market.from_gamma(d) if isinstance(d, dict) and d.get("id") is not None else None
+
+    def event(self, event_id: str) -> dict | None:
+        d = http.get_json(f"{self.base}/events/{event_id}", timeout=self.timeout)
+        return d if isinstance(d, dict) else None
+
+
+class Clob:
+    def __init__(self, base_url: str, timeout: float = 15):
+        self.base = base_url.rstrip("/")
+        self.timeout = timeout
+
+    def book(self, token_id: str) -> OrderBook:
+        d = http.get_json(f"{self.base}/book", {"token_id": token_id}, timeout=self.timeout)
+        return OrderBook.from_clob(token_id, d)
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def window(now: datetime, lookback_h: float, horizon_h: float) -> tuple[datetime, datetime]:
+    return now - timedelta(hours=lookback_h), now + timedelta(hours=horizon_h)

@@ -1,0 +1,21 @@
+[Unit]
+Description=settlebot - Polymarket 99c settlement paper bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=settlebot
+WorkingDirectory=/opt/settlebot
+EnvironmentFile=-/opt/settlebot/.env
+ExecStart=/usr/bin/python3 -m settlebot -c /opt/settlebot/config.toml run
+Restart=always
+RestartSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/settlebot/data
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

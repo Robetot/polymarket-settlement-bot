@@ -1,0 +1,5 @@
+{"events": [{"id": "401810001", "date": "2026-12-17T00:00Z", "name": "LA Clippers at Charlotte Hornets",
+  "competitions": [{"competitors": [
+    {"homeAway": "home", "winner": true, "score": "112", "team": {"displayName": "Charlotte Hornets", "shortDisplayName": "Hornets", "name": "Hornets", "location": "Charlotte", "abbreviation": "CHA"}},
+    {"homeAway": "away", "winner": false, "score": "104", "team": {"displayName": "LA Clippers", "shortDisplayName": "Clippers", "name": "Clippers", "location": "LA", "abbreviation": "LAC"}}],
+   "status": {"type": {"name": "STATUS_FINAL", "state": "post", "completed": true}}}]}]}
