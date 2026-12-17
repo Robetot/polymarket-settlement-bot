@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import logging
+import os
 import signal
 import sys
 import time
+from datetime import datetime, timezone
 
 from .checkers import build_checkers
 from .config import load_config
@@ -32,8 +35,31 @@ def make_engine(cfg, dry_run: bool) -> Engine:
 ORDER_FIRST = {"traded": 0, "resting": 1, "would trade": 2, "unfilled": 3, "skipped": 4}
 
 
+class AlreadyRunning(RuntimeError):
+    pass
+
+
+def acquire_lock(db_path: str):
+    """One `run` loop per database: a second copy would double every paper order."""
+    lock_path = os.path.abspath(db_path) + ".lock"
+    os.makedirs(os.path.dirname(lock_path), exist_ok=True)
+    fh = open(lock_path, "a+")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        raise AlreadyRunning(f"another settlebot run is already using {db_path} (lock {lock_path})") from None
+    fh.seek(0)
+    fh.truncate()
+    fh.write(str(os.getpid()))
+    fh.flush()
+    return fh  # keep the handle open for the life of the process
+
+
 def print_scan(res) -> None:
-    print(f"markets in window: {res.seen}   in price band: {res.in_band}   paper orders: {len(res.traded)}")
+    print(f"markets in window: {res.seen}   in price band: {res.in_band}   paper orders: {len(res.traded)}"
+          + (f"   malformed rows skipped: {res.malformed}" if res.malformed else "")
+          + (f"   markets that errored: {res.errors}" if res.errors else ""))
     for r in sorted(res.rows, key=lambda r: (ORDER_FIRST.get(r["decision"], 9), -(r["ask"] or 0))):
         ask = f"{r['ask']:.4f}" if r["ask"] is not None else "  -   "
         print(f"[{r['decision']:<11}] {ask} {(r['family'] or '-'):<12} {r['outcome'] or '-':<10} "
@@ -84,6 +110,8 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("--all", action="store_true", help="include filled, cancelled and rejected orders")
     sub.add_parser("positions", help="list open paper positions and cash")
     sub.add_parser("report", help="print the P&L report")
+    b = sub.add_parser("backup", help="copy the paper database safely (works while `run` is going)")
+    b.add_argument("dest", nargs="?", help="destination file (default: data/backups/settlebot-<UTC time>.db)")
     a = ap.parse_args(argv)
 
     cfg = load_config(a.config)
@@ -115,35 +143,69 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "report":
         print(report(make_exchange(cfg)))
         return 0
+    if a.cmd == "backup":
+        dest = a.dest or os.path.join(os.path.dirname(os.path.abspath(cfg["db_path"])), "backups",
+                                      "settlebot-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + ".db")
+        print(f"backup written and checked: {make_exchange(cfg).backup(dest)}")
+        return 0
 
     # run
+    try:
+        _lock = acquire_lock(cfg["db_path"])  # noqa: F841  (held until exit)
+    except AlreadyRunning as e:
+        print(str(e), file=sys.stderr)
+        return 3
     eng = make_engine(cfg, dry_run=False)
     stop = {"flag": False}
     signal.signal(signal.SIGTERM, lambda *_: stop.update(flag=True))
     signal.signal(signal.SIGINT, lambda *_: stop.update(flag=True))
     log = logging.getLogger("settlebot")
-    last_scan = 0.0
+    clock = time.monotonic  # wall-clock jumps (NTP, DST) must not skip or double a cycle
+    last_scan = None
+    last_prune = None
+    fail_streak = 0
     tick = min(cfg["manage_interval_sec"], cfg["scan_interval_sec"])
-    deadline = time.time() + a.minutes * 60 if a.minutes > 0 else None
-    while not stop["flag"] and (deadline is None or time.time() < deadline):
-        t0 = time.time()
+    deadline = clock() + a.minutes * 60 if a.minutes > 0 else None
+    while not stop["flag"] and (deadline is None or clock() < deadline):
+        t0 = clock()
+        ok = True
         try:
             m = eng.manage()
-            if m.fills or m.cancelled or m.exits or m.settled:
-                log.info("manage: %d fills, %d cancelled, %d exits, %d settled", m.fills, m.cancelled, m.exits,
-                         m.settled)
+            if m.fills or m.cancelled or m.exits or m.settled or m.errors:
+                log.info("manage: %d fills, %d cancelled, %d exits, %d settled, %d market errors", m.fills,
+                         m.cancelled, m.exits, m.settled, m.errors)
+            for n in m.notes:
+                if "failed" in n:
+                    log.warning("manage: %s", n)
         except Exception:
+            ok = False
+            eng.ex.rollback()
             log.exception("manage pass failed; retrying next cycle")
-        if t0 - last_scan >= cfg["scan_interval_sec"]:
+        if last_scan is None or t0 - last_scan >= cfg["scan_interval_sec"]:
             last_scan = t0
             try:
                 res = eng.scan()
-                log.info("scan: %d markets, %d in band, %d paper orders; equity $%.2f", res.seen, res.in_band,
-                         len(res.traded), eng.ex.equity())
+                meq, _ = eng.ex.marked_equity()
+                log.info("scan: %d markets, %d in band, %d paper orders, %d errors, %d malformed; "
+                         "equity $%.2f (at bid)", res.seen, res.in_band, len(res.traded), res.errors,
+                         res.malformed, meq)
             except Exception:
+                ok = False
+                eng.ex.rollback()
                 log.exception("scan failed; retrying next cycle")
-        while not stop["flag"] and time.time() - t0 < tick and (deadline is None or time.time() < deadline):
-            time.sleep(1)
+        if last_prune is None or t0 - last_prune >= 3600:
+            last_prune = t0
+            try:
+                n = eng.ex.prune_observations(cfg["observation_retention_days"])
+                if n:
+                    log.info("deleted %d scan observations older than %g days", n, cfg["observation_retention_days"])
+            except Exception:
+                log.exception("observation cleanup failed")
+        fail_streak = 0 if ok else fail_streak + 1
+        if fail_streak and fail_streak % 5 == 0:
+            log.error("%d cycles in a row have failed; check network access and the log above", fail_streak)
+        while not stop["flag"] and clock() - t0 < tick and (deadline is None or clock() < deadline):
+            time.sleep(min(1.0, max(0.05, tick - (clock() - t0))))
     log.info("stopped")
     return 0
 

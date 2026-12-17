@@ -1,0 +1,39 @@
+mutation check  commit d482817  python 3.13.18  2026-12-17 13:56:09Z
+baseline (no mutation): tests pass  2.6s
+killed            AUD-014  settlebot/http.py                      allow plain http URLs
+killed            AUD-021  settlebot/http.py                      follow redirects to http
+killed            AUD-017  settlebot/http.py                      keep the auth header on a cross-host redirect
+killed            AUD-047  settlebot/http.py                      show full URLs (with query strings) in errors
+killed            AUD-005  settlebot/http.py                      remove the response size cap
+killed            AUD-053  settlebot/http.py                      let bad JSON escape as a raw exception
+killed            AUD-016  settlebot/polymarket.py                accept NaN / Infinity prices
+killed            AUD-030  settlebot/polymarket.py                skip malformed markets silently
+killed            AUD-015  settlebot/checkers/news.py             accept look-alike news domains
+killed            AUD-020  settlebot/checkers/__init__.py         turn experimental checkers on by default
+killed            AUD-018  settlebot/checkers/crypto.py           loop forever on a stuck kline page
+killed            AUD-018  settlebot/checkers/crypto.py           remove the 50-page kline cap
+killed            AUD-003  settlebot/config.py                    skip bankroll validation
+killed            AUD-003  settlebot/config.py                    accept NaN / Infinity in the config
+killed            AUD-017  settlebot/config.py                    send the PandaScore token to any host
+killed            AUD-004  settlebot/exchange.py                  don't commit the initial deposit
+killed            AUD-009  settlebot/exchange.py                  no WAL journal
+killed            AUD-010  settlebot/exchange.py                  don't record the schema version
+killed            AUD-034  settlebot/exchange.py                  skip the cash reconciliation
+killed            AUD-054  settlebot/exchange.py                  skip the backup integrity check
+killed            AUD-006  settlebot/exchange.py                  never prune observations
+killed            AUD-022  settlebot/exchange.py                  value open positions at cost
+killed            AUD-055  settlebot/exchange.py                  never free order-book bookkeeping
+SURVIVED          AUD-008  settlebot/engine.py                    (control: harmless edit)
+killed            AUD-051  settlebot/engine.py                    keep half-written changes after a manage error
+killed            AUD-051  settlebot/engine.py                    keep half-written changes after a scan error
+killed            AUD-055  settlebot/engine.py                    never prune the verdict cache
+killed            AUD-019  settlebot/engine.py                    let a checker bug abort the scan
+killed            AUD-023  settlebot/report.py                    count every finished trade as a win
+killed            AUD-007  settlebot/report.py                    divide by a zero starting balance
+killed            AUD-026  settlebot/report.py                    drop the hypothetical label
+killed            AUD-050  settlebot/__main__.py                  allow two runs on one database
+killed            AUD-057  settlebot/__main__.py                  schedule with the wall clock
+killed            AUD-052  settlebot/__main__.py                  never flag repeated failures
+killed            AUD-002  .github/workflows/live-paper-test.yml  let `cmd | tee` hide failures
+
+34 mutations of safeguards, 1 control; unexpected results: 0

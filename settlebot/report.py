@@ -10,9 +10,16 @@ def report(ex: PaperExchange) -> str:
     db = ex.db
     start = ex.starting_cash
     eq = ex.equity()
+    meq, unmarked = ex.marked_equity()
     lines = ["== settlebot paper report (simulated, no real money) =="]
+    lines.append("HYPOTHETICAL RESULTS. Fills are simulated against public order books: no queue position, "
+                 "no market impact, no latency, no rejected or partial real orders. Real trading would differ.")
+    chg = f"{(meq - start) / start:+.3%}" if start > 0 else "n/a"
     lines.append(f"starting cash ${start:,.2f}  cash ${ex.cash:,.2f}  equity at cost ${eq:,.2f}  "
-                 f"change {(eq - start) / start:+.3%}")
+                 f"equity at last best bid ${meq:,.2f} ({chg})"
+                 + (f"  [{unmarked} open position(s) not yet marked, counted at cost]" if unmarked else ""))
+    bad = ex.reconcile()
+    lines.append("books reconcile: OK" if not bad else "BOOKS DO NOT RECONCILE: " + "; ".join(bad[:5]))
 
     orders = db.execute("SELECT * FROM orders").fetchall()
     if orders:
@@ -46,10 +53,20 @@ def report(ex: PaperExchange) -> str:
         lost = len(settled) - won - split
         pnl = sum(p["realized"] for p in settled)
         worst = min(p["realized"] for p in settled)
-        lines.append(f"settled positions: {len(settled)}  won {won}  lost {lost}  50-50 {split}  "
-                     f"win rate {won / len(settled):.2%}  realized ${pnl:,.2f}  worst ${worst:,.2f}")
+        lines.append(f"settled positions: {len(settled)}  outcome right {won}  wrong {lost}  50-50 {split}  "
+                     f"realized ${pnl:,.2f}  worst ${worst:,.2f}")
     if closed:
         lines.append(f"sold before settlement: {len(closed)}  realized ${sum(p['realized'] for p in closed):,.2f}")
+    done = settled + closed
+    if done:
+        # A trade "wins" if it made money, however it ended (settled or sold early).
+        wins = sum(1 for p in done if p["realized"] > 1e-9)
+        lines.append(f"finished trades: {len(done)}  profitable {wins}  win rate {wins / len(done):.2%}  "
+                     f"(settled and sold-early together)")
+    total_real = float(db.execute("SELECT COALESCE(SUM(realized), 0) FROM positions").fetchone()[0])
+    part = float(db.execute("SELECT COALESCE(SUM(realized), 0) FROM positions WHERE status = 'open'").fetchone()[0])
+    lines.append(f"realized P&L, all positions: ${total_real:,.2f}"
+                 + (f" (includes ${part:,.2f} from partial sells of still-open positions)" if abs(part) > 1e-9 else ""))
     exits = db.execute("SELECT reason, COUNT(*) n FROM orders WHERE purpose = 'exit' GROUP BY reason").fetchall()
     for r in exits:
         lines.append(f"  exit order ({r['n']}): {r['reason'] or 'filled'}")
@@ -65,12 +82,13 @@ def report(ex: PaperExchange) -> str:
         for k, (n, pnl) in sorted(fam.items()):
             lines.append(f"  {k:<13} n={n:<4} realized ${pnl:,.2f}")
 
-    obs = db.execute("SELECT decision, reason FROM observations").fetchall()
+    # Grouped in SQL so the report stays fast however many observations pile up.
+    obs = db.execute(
+        "SELECT decision, substr(CASE WHEN instr(COALESCE(reason, ''), ':') > 0 "
+        "THEN substr(reason, 1, instr(reason, ':') - 1) ELSE COALESCE(reason, '') END, 1, 80) why, COUNT(*) n "
+        "FROM observations GROUP BY decision, why ORDER BY n DESC LIMIT 15").fetchall()
     if obs:
-        groups = defaultdict(int)
+        lines.append("scan decisions (kept history, top 15):")
         for r in obs:
-            groups[(r["decision"], (r["reason"] or "").split(":")[0][:80])] += 1
-        lines.append("scan decisions (all time, top 15):")
-        for (d, why), n in sorted(groups.items(), key=lambda kv: -kv[1])[:15]:
-            lines.append(f"  {n:>6}  {d:<11} {why}")
+            lines.append(f"  {r['n']:>6}  {r['decision']:<11} {r['why']}")
     return "\n".join(lines)

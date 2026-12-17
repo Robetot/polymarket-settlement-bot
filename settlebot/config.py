@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import math
 import os
 import tomllib
 from dataclasses import dataclass, field
@@ -10,6 +11,7 @@ from typing import Any
 DEFAULTS: dict[str, Any] = {
     "mode": "paper",  # paper only; no live order code exists in this project
     "db_path": "data/settlebot.db",
+    "observation_retention_days": 30,  # older scan observations are deleted; 0 = keep forever
     "log_level": "INFO",
     "scan_interval_sec": 120,
     "manage_interval_sec": 60,  # match resting orders, run exits, settle resolved markets
@@ -144,15 +146,107 @@ class Config:
         return self.raw.get(key, default)
 
 
+class ConfigError(SystemExit):
+    """Bad config: the bot refuses to start and says which key is wrong."""
+
+
+def _num(raw: dict, path: str, *, lo: float | None = None, hi: float | None = None,
+         lo_open: bool = False, hi_open: bool = False, integer: bool = False) -> None:
+    keys = path.split(".")
+    v: Any = raw
+    for k in keys:
+        if not isinstance(v, dict) or k not in v:
+            raise ConfigError(f"config: missing {path}")
+        v = v[k]
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise ConfigError(f"config: {path} must be a number, got {v!r}")
+    if not math.isfinite(v):
+        raise ConfigError(f"config: {path} must be finite, got {v!r}")
+    if integer and int(v) != v:
+        raise ConfigError(f"config: {path} must be a whole number, got {v!r}")
+    if lo is not None and (v <= lo if lo_open else v < lo):
+        raise ConfigError(f"config: {path} must be {'>' if lo_open else '>='} {lo}, got {v!r}")
+    if hi is not None and (v >= hi if hi_open else v > hi):
+        raise ConfigError(f"config: {path} must be {'<' if hi_open else '<='} {hi}, got {v!r}")
+
+
+def _https(raw: dict, path: str, v: Any) -> None:
+    if not isinstance(v, str) or not v.lower().startswith("https://") or len(v) <= len("https://"):
+        raise ConfigError(f"config: {path} must be an https:// URL, got {v!r}")
+
+
+def validate(raw: dict) -> None:
+    """Reject configs that would make the bot misbehave instead of failing later in the loop."""
+    if raw.get("mode") != "paper":
+        raise ConfigError("Only mode = 'paper' is supported. This bot never places real orders.")
+    if not isinstance(raw.get("db_path"), str) or not raw["db_path"]:
+        raise ConfigError("config: db_path must be a non-empty string")
+    for p in ("scan_interval_sec", "manage_interval_sec", "api.timeout_sec"):
+        _num(raw, p, lo=0, lo_open=True)
+    _num(raw, "observation_retention_days", lo=0)
+    _num(raw, "api.page_size", lo=1, hi=500, integer=True)
+    _num(raw, "api.max_pages", lo=1, hi=1000, integer=True)
+    _num(raw, "scan.horizon_hours", lo=0)
+    _num(raw, "scan.lookback_hours", lo=0)
+    _num(raw, "scan.min_price", lo=0, hi=1, lo_open=True, hi_open=True)
+    _num(raw, "scan.max_price", lo=0, hi=1, lo_open=True, hi_open=True)
+    if raw["scan"]["min_price"] > raw["scan"]["max_price"]:
+        raise ConfigError("config: scan.min_price must be <= scan.max_price")
+    _num(raw, "scan.min_liquidity", lo=0)
+    _num(raw, "rules.max_resolution_lag_hours", lo=0)
+    _num(raw, "risk.bankroll_usd", lo=0, lo_open=True)
+    for p in ("max_bet_fraction", "max_event_fraction", "max_family_fraction", "max_open_fraction"):
+        _num(raw, f"risk.{p}", lo=0, hi=1, lo_open=True)
+    _num(raw, "risk.max_bet_usd", lo=0, lo_open=True)
+    _num(raw, "risk.min_bet_usd", lo=0)
+    if raw["risk"]["min_bet_usd"] > raw["risk"]["max_bet_usd"]:
+        raise ConfigError("config: risk.min_bet_usd must be <= risk.max_bet_usd")
+    _num(raw, "risk.min_edge_after_fees", lo=0, hi=1)
+    ov = raw["risk"].get("family_fraction_overrides", {})
+    if not isinstance(ov, dict):
+        raise ConfigError("config: risk.family_fraction_overrides must be a table")
+    for k in ov:
+        _num(raw, f"risk.family_fraction_overrides.{k}", lo=0, hi=1)
+    if raw["entry"].get("mode") not in ("taker", "maker"):
+        raise ConfigError(f"config: entry.mode must be 'taker' or 'maker', got {raw['entry'].get('mode')!r}")
+    if str(raw["entry"].get("taker_tif", "")).upper() not in ("FAK", "FOK"):
+        raise ConfigError(f"config: entry.taker_tif must be 'FAK' or 'FOK', got {raw['entry'].get('taker_tif')!r}")
+    _num(raw, "entry.slippage_ticks", lo=0, hi=100, integer=True)
+    _num(raw, "entry.maker_ttl_min", lo=0, lo_open=True)
+    _num(raw, "exit.recheck_sec", lo=0, lo_open=True)
+    _num(raw, "exit.emergency_min_price", lo=0, hi=1, hi_open=True)
+    _num(raw, "exit.take_profit_bid", lo=0, hi=1)
+    _num(raw, "exchange.queue_credit", lo=0, hi=1)
+    _num(raw, "fees.default_rate", lo=0, hi=1)
+    _num(raw, "fees.default_exponent", lo=0, hi=10)
+    _https(raw, "api.gamma_url", raw["api"]["gamma_url"])
+    _https(raw, "api.clob_url", raw["api"]["clob_url"])
+    for fam, c in raw.get("checkers", {}).items():
+        if not isinstance(c, dict):
+            raise ConfigError(f"config: checkers.{fam} must be a table")
+        if "enabled" in c and not isinstance(c["enabled"], bool):
+            raise ConfigError(f"config: checkers.{fam}.enabled must be true or false")
+        for k, v in c.items():
+            if k.endswith("_url") or k.endswith("_rss") or k.endswith("_base"):
+                _https(raw, f"checkers.{fam}.{k}", v)
+    # The PandaScore token is sent with every esports request, so only its real host may receive it.
+    es = raw.get("checkers", {}).get("esports", {})
+    if es.get("pandascore_url"):
+        from urllib.parse import urlsplit
+        host = (urlsplit(es["pandascore_url"]).hostname or "").lower()
+        if host != "api.pandascore.co":
+            raise ConfigError("config: checkers.esports.pandascore_url must be https://api.pandascore.co "
+                              "(the API token is sent to it)")
+
+
 def load_config(path: str | None) -> Config:
     data: dict = {}
     if path:
         with open(path, "rb") as f:
             data = tomllib.load(f)
     raw = _merge(DEFAULTS, data)
-    if raw.get("mode") != "paper":
-        raise SystemExit("Only mode = 'paper' is supported. This bot never places real orders.")
     env_db = os.environ.get("SETTLEBOT_DB")
     if env_db:
         raw["db_path"] = env_db
+    validate(raw)
     return Config(raw)

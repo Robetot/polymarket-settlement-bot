@@ -22,6 +22,10 @@ concurrency:
   group: live-paper-test
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash   # bash -eo pipefail: `cmd | tee` fails when cmd fails
+
 jobs:
   live-paper:
     runs-on: ubuntu-latest
@@ -33,6 +37,8 @@ jobs:
       ENTRY_MODE: ${{ github.event.inputs.entry_mode }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
@@ -53,7 +59,7 @@ jobs:
         run: python -m unittest discover -s tests -t . 2>&1 | tee out/tests.txt
 
       - name: Can we reach the data sources?
-        continue-on-error: true
+        # Diagnostic only: prints each source's HTTP status. The verdict step below decides pass/fail.
         run: |
           for u in \
             "https://gamma-api.polymarket.com/markets?limit=1" \
@@ -63,12 +69,11 @@ jobs:
             "https://www.federalreserve.gov/feeds/press_monetary.xml" \
             "https://www.bankofengland.co.uk/rss/news" \
             "https://www.boj.or.jp/en/index.htm"; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$u" || echo ERR)
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$u") || code="ERR"
             echo "$code  $u"
           done | tee out/reachability.txt
 
       - name: Live scan (dry run, every in-band market and why)
-        continue-on-error: true
         run: python -m settlebot -c config.toml scan 2>&1 | tee out/scan.txt
 
       - name: Paper trading session
@@ -77,14 +82,33 @@ jobs:
       - name: Final manage pass, report, orders, positions
         if: always()
         run: |
-          python -m settlebot -c config.toml manage    > out/manage.txt 2>&1 || true
-          python -m settlebot -c config.toml report    > out/report.txt 2>&1 || true
-          python -m settlebot -c config.toml orders --all > out/orders.txt 2>&1 || true
-          python -m settlebot -c config.toml positions > out/positions.txt 2>&1 || true
+          # Run all four even if one fails, record each exit code, and fail the step at the end if any failed.
+          rc=0
+          for c in "manage:manage" "report:report" "orders:orders --all" "positions:positions"; do
+            name=${c%%:*}; args=${c#*:}
+            set +e; python -m settlebot -c config.toml $args > "out/$name.txt" 2>&1; code=$?; set -e
+            echo "$name exit $code" | tee -a out/exit-codes.txt
+            [ "$code" -ne 0 ] && rc=1
+          done
+          exit $rc
+
+      - name: Verdict
+        if: always()
+        run: |
+          fail=0
+          grep -q "^OK" out/tests.txt || { echo "offline tests did not pass"; fail=1; }
+          grep -q "^markets in window:" out/scan.txt 2>/dev/null || { echo "live scan did not complete"; fail=1; }
+          if grep -nE "Traceback|ERROR" out/session.log 2>/dev/null | head -n 20; then
+            echo "errors in the paper session log (above)"; fail=1
+          fi
+          grep -q "books reconcile: OK" out/report.txt 2>/dev/null || { echo "paper books do not reconcile"; fail=1; }
+          [ "$fail" -eq 0 ] && echo "live paper test passed"
+          exit $fail
 
       - name: Job summary
         if: always()
         run: |
+          set +e +o pipefail   # reporting only: missing files must not hide the summary
           {
             echo "## Live paper test ($MINUTES min, entry: $ENTRY_MODE)"
             echo "Paper only. Simulated orders against live Polymarket books; no real orders were sent."
@@ -93,6 +117,7 @@ jobs:
             echo "### Positions"; echo '```'; cat out/positions.txt 2>/dev/null; echo '```'
             echo "### Orders (latest 50)"; echo '```'; head -c 20000 out/orders.txt 2>/dev/null; echo '```'
             echo "### Scan (first 120 lines)"; echo '```'; head -n 120 out/scan.txt 2>/dev/null; echo '```'
+            echo "### Verdict inputs"; echo '```'; cat out/exit-codes.txt 2>/dev/null; echo '```'
             echo "### Errors in session log"; echo '```'; grep -E "ERROR|WARNING|Traceback" out/session.log | head -n 40; echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 

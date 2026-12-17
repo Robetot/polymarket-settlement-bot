@@ -1,0 +1,354 @@
+# Offline isolation evidence
+# commit: d482817e1f8647eee1407e996b76440d452d0550   date: 2026-12-17T13:55:58Z
+
+## 1. Python-level block: scripts/offline_tests.py (Python 3.13, full output)
+block check: live request refused (HttpError)
+test_aud015_news_domain_allowlist_is_exact (tests.test_audit.TestCheckers.test_aud015_news_domain_allowlist_is_exact) ... ok
+test_aud015_news_ignores_lookalike_domains (tests.test_audit.TestCheckers.test_aud015_news_ignores_lookalike_domains) ... ok
+test_aud018_klines_page_count_is_capped (tests.test_audit.TestCheckers.test_aud018_klines_page_count_is_capped) ... ok
+test_aud018_klines_stops_when_a_page_does_not_advance (tests.test_audit.TestCheckers.test_aud018_klines_stops_when_a_page_does_not_advance) ... ok
+test_aud019_checker_exception_becomes_unknown_not_trade (tests.test_audit.TestCheckers.test_aud019_checker_exception_becomes_unknown_not_trade) ... checker crypto failed on 1001
+Traceback (most recent call last):
+  File "/home/claude/polymarket-settlement-bot/settlebot/engine.py", line 73, in _verdict
+    v = c.check(m, now)
+  File "/home/claude/polymarket-settlement-bot/tests/test_audit.py", line 194, in check
+    raise KeyError("missing field")
+KeyError: 'missing field'
+ok
+test_aud020_experimental_checker_off_unless_enabled (tests.test_audit.TestCheckers.test_aud020_experimental_checker_off_unless_enabled) ... ok
+test_aud054_backup_command (tests.test_audit.TestCli.test_aud054_backup_command) ... ok
+test_aud057_aud052_run_loop_uses_monotonic_clock_and_flags_failure_streaks (tests.test_audit.TestCli.test_aud057_aud052_run_loop_uses_monotonic_clock_and_flags_failure_streaks) ... ok
+test_aud003_bad_values_rejected (tests.test_audit.TestConfig.test_aud003_bad_values_rejected) ... ok
+test_aud007_zero_bankroll_refused_at_start (tests.test_audit.TestConfig.test_aud007_zero_bankroll_refused_at_start) ... ok
+test_aud017_pandascore_token_only_to_pandascore (tests.test_audit.TestConfig.test_aud017_pandascore_token_only_to_pandascore) ... ok
+test_defaults_and_examples_are_valid (tests.test_audit.TestConfig.test_defaults_and_examples_are_valid) ... ok
+test_aud005_malformed_single_market_and_book_are_http_errors (tests.test_audit.TestDataValidation.test_aud005_malformed_single_market_and_book_are_http_errors) ... ok
+test_aud016_bad_book_levels_dropped (tests.test_audit.TestDataValidation.test_aud016_bad_book_levels_dropped) ... ok
+test_aud016_nan_and_out_of_range_prices_rejected (tests.test_audit.TestDataValidation.test_aud016_nan_and_out_of_range_prices_rejected) ... ok
+test_aud016_nan_best_ask_ignored (tests.test_audit.TestDataValidation.test_aud016_nan_best_ask_ignored) ... ok
+test_aud030_malformed_rows_counted_not_silent (tests.test_audit.TestDataValidation.test_aud030_malformed_rows_counted_not_silent) ... ok
+test_aud030_page_cap_is_reported (tests.test_audit.TestDataValidation.test_aud030_page_cap_is_reported) ... ok
+test_aud008_one_bad_market_does_not_stop_manage (tests.test_audit.TestEngineResilience.test_aud008_one_bad_market_does_not_stop_manage) ... ok
+test_aud022_positions_marked_at_best_bid (tests.test_audit.TestEngineResilience.test_aud022_positions_marked_at_best_bid) ... 2026-12-17 13:55:58,707 INFO settlebot.engine: PAPER Will Bitcoin reach $46,000 December 15-21? | Yes | FAK BUY 20.14 @ 0.992: filled, filled 20.14 avg 0.9920 fee 0.01119; stub evidence
+ok
+test_aud051_error_mid_fill_rolls_back (tests.test_audit.TestEngineResilience.test_aud051_error_mid_fill_rolls_back) ... ok
+test_aud051_error_mid_settlement_rolls_back (tests.test_audit.TestEngineResilience.test_aud051_error_mid_settlement_rolls_back) ... 2026-12-17 13:55:58,712 INFO settlebot.engine: PAPER Will Bitcoin reach $46,000 December 15-21? | Yes | FAK BUY 20.14 @ 0.992: filled, filled 20.14 avg 0.9920 fee 0.01119; stub evidence
+ok
+test_aud055_caches_are_bounded (tests.test_audit.TestEngineResilience.test_aud055_caches_are_bounded) ... ok
+test_aud005_body_size_capped (tests.test_audit.TestHttp.test_aud005_body_size_capped) ... ok
+test_aud005_invalid_json_is_http_error (tests.test_audit.TestHttp.test_aud005_invalid_json_is_http_error) ... ok
+test_aud014_plain_http_refused (tests.test_audit.TestHttp.test_aud014_plain_http_refused) ... ok
+test_aud017_authorization_dropped_on_cross_host_redirect (tests.test_audit.TestHttp.test_aud017_authorization_dropped_on_cross_host_redirect) ... ok
+test_aud021_redirect_to_http_refused (tests.test_audit.TestHttp.test_aud021_redirect_to_http_refused) ... ok
+test_aud047_secrets_not_in_error_messages (tests.test_audit.TestHttp.test_aud047_secrets_not_in_error_messages) ... ok
+test_no_sleep_after_last_attempt (tests.test_audit.TestHttp.test_no_sleep_after_last_attempt) ... ok
+test_aud006_report_groups_in_sql (tests.test_audit.TestReport.test_aud006_report_groups_in_sql) ... ok
+test_aud007_report_survives_zero_starting_cash (tests.test_audit.TestReport.test_aud007_report_survives_zero_starting_cash) ... ok
+test_aud023_aud035_early_exits_and_partial_sells_count (tests.test_audit.TestReport.test_aud023_aud035_early_exits_and_partial_sells_count) ... ok
+test_aud026_results_labeled_hypothetical (tests.test_audit.TestReport.test_aud026_results_labeled_hypothetical) ... ok
+test_aud004_starting_cash_is_committed (tests.test_audit.TestStorage.test_aud004_starting_cash_is_committed) ... ok
+test_aud006_old_observations_pruned (tests.test_audit.TestStorage.test_aud006_old_observations_pruned) ... ok
+test_aud009_wal_and_busy_timeout (tests.test_audit.TestStorage.test_aud009_wal_and_busy_timeout) ... ok
+test_aud010_newer_schema_refused (tests.test_audit.TestStorage.test_aud010_newer_schema_refused) ... ok
+test_aud010_old_database_is_migrated (tests.test_audit.TestStorage.test_aud010_old_database_is_migrated) ... ok
+test_aud034_reconcile_catches_tampering (tests.test_audit.TestStorage.test_aud034_reconcile_catches_tampering) ... ok
+test_aud050_second_run_refused (tests.test_audit.TestStorage.test_aud050_second_run_refused) ... ok
+test_aud054_backup_fails_loudly_if_copy_is_corrupt (tests.test_audit.TestStorage.test_aud054_backup_fails_loudly_if_copy_is_corrupt) ... ok
+test_aud054_backup_is_checked_copy (tests.test_audit.TestStorage.test_aud054_backup_is_checked_copy) ... ok
+test_aud001_tests_run_on_push_and_pull_request (tests.test_audit.TestWorkflows.test_aud001_tests_run_on_push_and_pull_request) ... ok
+test_aud002_no_masked_failures (tests.test_audit.TestWorkflows.test_aud002_no_masked_failures) ... ok
+test_check_with_feed (tests.test_bot.TestCentralBank.test_check_with_feed) ... ok
+test_market_condition (tests.test_bot.TestCentralBank.test_market_condition) ... ok
+test_parse_statements (tests.test_bot.TestCentralBank.test_parse_statements) ... ok
+test_boe_check_falls_back_to_title (tests.test_bot.TestCentralBankMore.test_boe_check_falls_back_to_title) ... ok
+test_boe_title_and_vote (tests.test_bot.TestCentralBankMore.test_boe_title_and_vote) ... ok
+test_boj_check (tests.test_bot.TestCentralBankMore.test_boj_check) ... ok
+test_boj_parse (tests.test_bot.TestCentralBankMore.test_boj_parse) ... ok
+test_above_close (tests.test_bot.TestCrypto.test_above_close) ... ok
+test_above_closing_at_uses_previous_candle (tests.test_bot.TestCrypto.test_above_closing_at_uses_previous_candle) ... ok
+test_above_time_mismatch_is_unknown (tests.test_bot.TestCrypto.test_above_time_mismatch_is_unknown) ... ok
+test_dip (tests.test_bot.TestCrypto.test_dip) ... ok
+test_touch_no_only_after_window (tests.test_bot.TestCrypto.test_touch_no_only_after_window) ... ok
+test_touch_yes_early (tests.test_bot.TestCrypto.test_touch_yes_early) ... ok
+test_window (tests.test_bot.TestCrypto.test_window) ... ok
+test_buy_then_settle (tests.test_bot.TestEngine.test_buy_then_settle) ... 2026-12-17 13:55:58,778 INFO settlebot.engine: PAPER Will Bitcoin reach $46,000 December 15-21? | Yes | FAK BUY 20.14 @ 0.992: filled, filled 20.14 avg 0.9920 fee 0.01119; stub evidence
+ok
+test_contradiction_is_skipped (tests.test_bot.TestEngine.test_contradiction_is_skipped) ... ok
+test_dry_run_places_nothing (tests.test_bot.TestEngine.test_dry_run_places_nothing) ... ok
+test_emergency_exit_on_dispute (tests.test_bot.TestEngine.test_emergency_exit_on_dispute) ... 2026-12-17 13:55:58,782 INFO settlebot.engine: PAPER Will Bitcoin reach $46,000 December 15-21? | Yes | FAK BUY 20.14 @ 0.992: filled, filled 20.14 avg 0.9920 fee 0.01119; stub evidence
+2026-12-17 13:55:58,782 INFO settlebot.engine: PAPER SELL Will Bitcoin reach $46,000 December 15-21? Yes: resolution disputed -> filled filled 20.14 @ 0.9
+ok
+test_maker_entry_rests_then_cancels_when_unconfirmed (tests.test_bot.TestEngine.test_maker_entry_rests_then_cancels_when_unconfirmed) ... 2026-12-17 13:55:58,784 INFO settlebot.engine: PAPER Will Bitcoin reach $46,000 December 15-21? | Yes | GTD BUY 20.22 @ 0.989: open, filled 0; stub evidence
+ok
+test_no_entry_when_ask_above_max (tests.test_bot.TestEngine.test_no_entry_when_ask_above_max) ... ok
+test_report_runs (tests.test_bot.TestEngine.test_report_runs) ... 2026-12-17 13:55:58,786 INFO settlebot.engine: PAPER Will Bitcoin reach $46,000 December 15-21? | Yes | FAK BUY 20.14 @ 0.992: filled, filled 20.14 avg 0.9920 fee 0.01119; stub evidence
+ok
+test_finished (tests.test_bot.TestEsports.test_finished) ... ok
+test_no_token_is_unknown (tests.test_bot.TestEsports.test_no_token_is_unknown) ... ok
+test_fok_and_post_only_and_min_size_reject (tests.test_bot.TestExchange.test_fok_and_post_only_and_min_size_reject) ... ok
+test_gtd_expiry_and_cancel_release_cash (tests.test_bot.TestExchange.test_gtd_expiry_and_cancel_release_cash) ... ok
+test_loss_and_split (tests.test_bot.TestExchange.test_loss_and_split) ... ok
+test_resting_fill_through_queue (tests.test_bot.TestExchange.test_resting_fill_through_queue) ... ok
+test_resting_fill_when_ask_crosses (tests.test_bot.TestExchange.test_resting_fill_when_ask_crosses) ... ok
+test_same_snapshot_liquidity_not_reused (tests.test_bot.TestExchange.test_same_snapshot_liquidity_not_reused) ... ok
+test_sell_and_settle (tests.test_bot.TestExchange.test_sell_and_settle) ... ok
+test_taker_walks_book_with_fees (tests.test_bot.TestExchange.test_taker_walks_book_with_fees) ... ok
+test_tick_rounding_and_cash_reservation (tests.test_bot.TestExchange.test_tick_rounding_and_cash_reservation) ... ok
+test_docs_example (tests.test_bot.TestFees.test_docs_example) ... ok
+test_near_one_and_disabled (tests.test_bot.TestFees.test_near_one_and_disabled) ... ok
+test_ecb_number_first_wording (tests.test_bot.TestGammaPaging.test_ecb_number_first_wording) ... ok
+test_pages_until_empty_even_when_capped_at_100 (tests.test_bot.TestGammaPaging.test_pages_until_empty_even_when_capped_at_100) ... ok
+test_any_hit_is_unknown (tests.test_bot.TestNews.test_any_hit_is_unknown) ... ok
+test_no_news_decides_status_quo (tests.test_bot.TestNews.test_no_news_decides_status_quo) ... ok
+test_off_by_default_and_matches (tests.test_bot.TestNews.test_off_by_default_and_matches) ... ok
+test_red_flag_exempt_only_for_news (tests.test_bot.TestNews.test_red_flag_exempt_only_for_news) ... ok
+test_waits_for_grace (tests.test_bot.TestNews.test_waits_for_grace) ... ok
+test_market_fields (tests.test_bot.TestParsing.test_market_fields) ... ok
+test_parse_ts (tests.test_bot.TestParsing.test_parse_ts) ... ok
+test_resolved_outcome (tests.test_bot.TestParsing.test_resolved_outcome) ... ok
+test_budget_caps (tests.test_bot.TestRisk.test_budget_caps) ... ok
+test_candidate_outcome_no_side (tests.test_bot.TestRules.test_candidate_outcome_no_side) ... ok
+test_pass (tests.test_bot.TestRules.test_pass) ... ok
+test_red_flag_and_dispute_and_horizon (tests.test_bot.TestRules.test_red_flag_and_dispute_and_horizon) ... ok
+test_final (tests.test_bot.TestSports.test_final) ... ok
+test_in_progress (tests.test_bot.TestSports.test_in_progress) ... ok
+test_aud009_aud051_kill_9_mid_write_leaves_a_consistent_database (tests.test_crash.TestCrashRecovery.test_aud009_aud051_kill_9_mid_write_leaves_a_consistent_database) ... 
+[crash test] 5 kill -9 restarts, 3505 committed orders, integrity ok, books reconcile
+ok
+
+----------------------------------------------------------------------
+Ran 96 tests in 2.331s
+
+OK
+
+network attempts made by the tests: 0
+OFFLINE RESULT: PASS (96 tests, 0 failures, 0 errors)
+exit code: 0
+
+## 1b. Same runner on Python 3.11 (summary)
+block check: live request refused (HttpError)
+[crash test] 5 kill -9 restarts, 2221 committed orders, integrity ok, books reconcile
+Ran 96 tests in 2.808s
+network attempts made by the tests: 0
+OFFLINE RESULT: PASS (96 tests, 0 failures, 0 errors)
+exit code: 0
+
+## 1b. Same runner on Python 3.12 (summary)
+block check: live request refused (HttpError)
+[crash test] 5 kill -9 restarts, 2103 committed orders, integrity ok, books reconcile
+Ran 96 tests in 2.925s
+network attempts made by the tests: 0
+OFFLINE RESULT: PASS (96 tests, 0 failures, 0 errors)
+exit code: 0
+
+## 2. Kernel-level block: unshare -rn (new network namespace: loopback only, no route out)
+interfaces in namespace: ['lo']
+raw connect to 1.1.1.1:443 refused: [Errno 101] Network is unreachable
+test_aud015_news_domain_allowlist_is_exact (tests.test_audit.TestCheckers.test_aud015_news_domain_allowlist_is_exact) ... ok
+test_aud015_news_ignores_lookalike_domains (tests.test_audit.TestCheckers.test_aud015_news_ignores_lookalike_domains) ... ok
+test_aud018_klines_page_count_is_capped (tests.test_audit.TestCheckers.test_aud018_klines_page_count_is_capped) ... ok
+test_aud018_klines_stops_when_a_page_does_not_advance (tests.test_audit.TestCheckers.test_aud018_klines_stops_when_a_page_does_not_advance) ... ok
+test_aud019_checker_exception_becomes_unknown_not_trade (tests.test_audit.TestCheckers.test_aud019_checker_exception_becomes_unknown_not_trade) ... checker crypto failed on 1001
+Traceback (most recent call last):
+  File "/home/claude/polymarket-settlement-bot/settlebot/engine.py", line 73, in _verdict
+    v = c.check(m, now)
+  File "/home/claude/polymarket-settlement-bot/tests/test_audit.py", line 194, in check
+    raise KeyError("missing field")
+KeyError: 'missing field'
+ok
+test_aud020_experimental_checker_off_unless_enabled (tests.test_audit.TestCheckers.test_aud020_experimental_checker_off_unless_enabled) ... ok
+test_aud054_backup_command (tests.test_audit.TestCli.test_aud054_backup_command) ... ok
+test_aud057_aud052_run_loop_uses_monotonic_clock_and_flags_failure_streaks (tests.test_audit.TestCli.test_aud057_aud052_run_loop_uses_monotonic_clock_and_flags_failure_streaks) ... ok
+test_aud003_bad_values_rejected (tests.test_audit.TestConfig.test_aud003_bad_values_rejected) ... ok
+test_aud007_zero_bankroll_refused_at_start (tests.test_audit.TestConfig.test_aud007_zero_bankroll_refused_at_start) ... ok
+test_aud017_pandascore_token_only_to_pandascore (tests.test_audit.TestConfig.test_aud017_pandascore_token_only_to_pandascore) ... ok
+test_defaults_and_examples_are_valid (tests.test_audit.TestConfig.test_defaults_and_examples_are_valid) ... ok
+test_aud005_malformed_single_market_and_book_are_http_errors (tests.test_audit.TestDataValidation.test_aud005_malformed_single_market_and_book_are_http_errors) ... ok
+test_aud016_bad_book_levels_dropped (tests.test_audit.TestDataValidation.test_aud016_bad_book_levels_dropped) ... ok
+test_aud016_nan_and_out_of_range_prices_rejected (tests.test_audit.TestDataValidation.test_aud016_nan_and_out_of_range_prices_rejected) ... ok
+test_aud016_nan_best_ask_ignored (tests.test_audit.TestDataValidation.test_aud016_nan_best_ask_ignored) ... ok
+test_aud030_malformed_rows_counted_not_silent (tests.test_audit.TestDataValidation.test_aud030_malformed_rows_counted_not_silent) ... ok
+test_aud030_page_cap_is_reported (tests.test_audit.TestDataValidation.test_aud030_page_cap_is_reported) ... /home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f81511308b0>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f8151130c70>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed file <_io.FileIO name='/tmp/tmpr8oicoi_/x.db.lock' mode='ab+' closefd=True>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f8151131300>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_aud008_one_bad_market_does_not_stop_manage (tests.test_audit.TestEngineResilience.test_aud008_one_bad_market_does_not_stop_manage) ... ok
+test_aud022_positions_marked_at_best_bid (tests.test_audit.TestEngineResilience.test_aud022_positions_marked_at_best_bid) ... 2026-12-17 13:56:07,280 INFO settlebot.engine: PAPER Will Bitcoin reach $46,000 December 15-21? | Yes | FAK BUY 20.14 @ 0.992: filled, filled 20.14 avg 0.9920 fee 0.01119; stub evidence
+ok
+test_aud051_error_mid_fill_rolls_back (tests.test_audit.TestEngineResilience.test_aud051_error_mid_fill_rolls_back) ... ok
+test_aud051_error_mid_settlement_rolls_back (tests.test_audit.TestEngineResilience.test_aud051_error_mid_settlement_rolls_back) ... 2026-12-17 13:56:07,285 INFO settlebot.engine: PAPER Will Bitcoin reach $46,000 December 15-21? | Yes | FAK BUY 20.14 @ 0.992: filled, filled 20.14 avg 0.9920 fee 0.01119; stub evidence
+ok
+test_aud055_caches_are_bounded (tests.test_audit.TestEngineResilience.test_aud055_caches_are_bounded) ... ok
+test_aud005_body_size_capped (tests.test_audit.TestHttp.test_aud005_body_size_capped) ... ok
+test_aud005_invalid_json_is_http_error (tests.test_audit.TestHttp.test_aud005_invalid_json_is_http_error) ... ok
+test_aud014_plain_http_refused (tests.test_audit.TestHttp.test_aud014_plain_http_refused) ... ok
+test_aud017_authorization_dropped_on_cross_host_redirect (tests.test_audit.TestHttp.test_aud017_authorization_dropped_on_cross_host_redirect) ... ok
+test_aud021_redirect_to_http_refused (tests.test_audit.TestHttp.test_aud021_redirect_to_http_refused) ... ok
+test_aud047_secrets_not_in_error_messages (tests.test_audit.TestHttp.test_aud047_secrets_not_in_error_messages) ... ok
+test_no_sleep_after_last_attempt (tests.test_audit.TestHttp.test_no_sleep_after_last_attempt) ... ok
+test_aud006_report_groups_in_sql (tests.test_audit.TestReport.test_aud006_report_groups_in_sql) ... ok
+test_aud007_report_survives_zero_starting_cash (tests.test_audit.TestReport.test_aud007_report_survives_zero_starting_cash) ... ok
+test_aud023_aud035_early_exits_and_partial_sells_count (tests.test_audit.TestReport.test_aud023_aud035_early_exits_and_partial_sells_count) ... /home/claude/polymarket-settlement-bot/settlebot/report.py:43: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f8151131300>
+  lines.append(f"{r['liquidity']} fills: {r['n']}  shares {r['sz']:,.2f}  notional ${r['notional']:,.2f}  "
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/settlebot/report.py:43: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f81511316c0>
+  lines.append(f"{r['liquidity']} fills: {r['n']}  shares {r['sz']:,.2f}  notional ${r['notional']:,.2f}  "
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/settlebot/report.py:43: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f81511317b0>
+  lines.append(f"{r['liquidity']} fills: {r['n']}  shares {r['sz']:,.2f}  notional ${r['notional']:,.2f}  "
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/settlebot/report.py:43: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f81511318a0>
+  lines.append(f"{r['liquidity']} fills: {r['n']}  shares {r['sz']:,.2f}  notional ${r['notional']:,.2f}  "
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/settlebot/report.py:43: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f8151131990>
+  lines.append(f"{r['liquidity']} fills: {r['n']}  shares {r['sz']:,.2f}  notional ${r['notional']:,.2f}  "
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/settlebot/report.py:43: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f8151130c70>
+  lines.append(f"{r['liquidity']} fills: {r['n']}  shares {r['sz']:,.2f}  notional ${r['notional']:,.2f}  "
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/settlebot/report.py:43: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f8151131120>
+  lines.append(f"{r['liquidity']} fills: {r['n']}  shares {r['sz']:,.2f}  notional ${r['notional']:,.2f}  "
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_aud026_results_labeled_hypothetical (tests.test_audit.TestReport.test_aud026_results_labeled_hypothetical) ... ok
+test_aud004_starting_cash_is_committed (tests.test_audit.TestStorage.test_aud004_starting_cash_is_committed) ... ok
+test_aud006_old_observations_pruned (tests.test_audit.TestStorage.test_aud006_old_observations_pruned) ... ok
+test_aud009_wal_and_busy_timeout (tests.test_audit.TestStorage.test_aud009_wal_and_busy_timeout) ... ok
+test_aud010_newer_schema_refused (tests.test_audit.TestStorage.test_aud010_newer_schema_refused) ... ok
+test_aud010_old_database_is_migrated (tests.test_audit.TestStorage.test_aud010_old_database_is_migrated) ... ok
+test_aud034_reconcile_catches_tampering (tests.test_audit.TestStorage.test_aud034_reconcile_catches_tampering) ... ok
+test_aud050_second_run_refused (tests.test_audit.TestStorage.test_aud050_second_run_refused) ... ok
+test_aud054_backup_fails_loudly_if_copy_is_corrupt (tests.test_audit.TestStorage.test_aud054_backup_fails_loudly_if_copy_is_corrupt) ... ok
+test_aud054_backup_is_checked_copy (tests.test_audit.TestStorage.test_aud054_backup_is_checked_copy) ... ok
+test_aud001_tests_run_on_push_and_pull_request (tests.test_audit.TestWorkflows.test_aud001_tests_run_on_push_and_pull_request) ... ok
+test_aud002_no_masked_failures (tests.test_audit.TestWorkflows.test_aud002_no_masked_failures) ... ok
+test_check_with_feed (tests.test_bot.TestCentralBank.test_check_with_feed) ... ok
+test_market_condition (tests.test_bot.TestCentralBank.test_market_condition) ... ok
+test_parse_statements (tests.test_bot.TestCentralBank.test_parse_statements) ... ok
+test_boe_check_falls_back_to_title (tests.test_bot.TestCentralBankMore.test_boe_check_falls_back_to_title) ... ok
+test_boe_title_and_vote (tests.test_bot.TestCentralBankMore.test_boe_title_and_vote) ... ok
+test_boj_check (tests.test_bot.TestCentralBankMore.test_boj_check) ... ok
+test_boj_parse (tests.test_bot.TestCentralBankMore.test_boj_parse) ... ok
+test_above_close (tests.test_bot.TestCrypto.test_above_close) ... ok
+test_above_closing_at_uses_previous_candle (tests.test_bot.TestCrypto.test_above_closing_at_uses_previous_candle) ... ok
+test_above_time_mismatch_is_unknown (tests.test_bot.TestCrypto.test_above_time_mismatch_is_unknown) ... ok
+test_dip (tests.test_bot.TestCrypto.test_dip) ... ok
+test_touch_no_only_after_window (tests.test_bot.TestCrypto.test_touch_no_only_after_window) ... ok
+test_touch_yes_early (tests.test_bot.TestCrypto.test_touch_yes_early) ... ok
+test_window (tests.test_bot.TestCrypto.test_window) ... ok
+test_buy_then_settle (tests.test_bot.TestEngine.test_buy_then_settle) ... 2026-12-17 13:56:07,339 INFO settlebot.engine: PAPER Will Bitcoin reach $46,000 December 15-21? | Yes | FAK BUY 20.14 @ 0.992: filled, filled 20.14 avg 0.9920 fee 0.01119; stub evidence
+ok
+test_contradiction_is_skipped (tests.test_bot.TestEngine.test_contradiction_is_skipped) ... ok
+test_dry_run_places_nothing (tests.test_bot.TestEngine.test_dry_run_places_nothing) ... ok
+test_emergency_exit_on_dispute (tests.test_bot.TestEngine.test_emergency_exit_on_dispute) ... 2026-12-17 13:56:07,344 INFO settlebot.engine: PAPER Will Bitcoin reach $46,000 December 15-21? | Yes | FAK BUY 20.14 @ 0.992: filled, filled 20.14 avg 0.9920 fee 0.01119; stub evidence
+2026-12-17 13:56:07,344 INFO settlebot.engine: PAPER SELL Will Bitcoin reach $46,000 December 15-21? Yes: resolution disputed -> filled filled 20.14 @ 0.9
+ok
+test_maker_entry_rests_then_cancels_when_unconfirmed (tests.test_bot.TestEngine.test_maker_entry_rests_then_cancels_when_unconfirmed) ... 2026-12-17 13:56:07,346 INFO settlebot.engine: PAPER Will Bitcoin reach $46,000 December 15-21? | Yes | GTD BUY 20.22 @ 0.989: open, filled 0; stub evidence
+ok
+test_no_entry_when_ask_above_max (tests.test_bot.TestEngine.test_no_entry_when_ask_above_max) ... ok
+test_report_runs (tests.test_bot.TestEngine.test_report_runs) ... 2026-12-17 13:56:07,349 INFO settlebot.engine: PAPER Will Bitcoin reach $46,000 December 15-21? | Yes | FAK BUY 20.14 @ 0.992: filled, filled 20.14 avg 0.9920 fee 0.01119; stub evidence
+ok
+test_finished (tests.test_bot.TestEsports.test_finished) ... ok
+test_no_token_is_unknown (tests.test_bot.TestEsports.test_no_token_is_unknown) ... ok
+test_fok_and_post_only_and_min_size_reject (tests.test_bot.TestExchange.test_fok_and_post_only_and_min_size_reject) ... ok
+test_gtd_expiry_and_cancel_release_cash (tests.test_bot.TestExchange.test_gtd_expiry_and_cancel_release_cash) ... ok
+test_loss_and_split (tests.test_bot.TestExchange.test_loss_and_split) ... ok
+test_resting_fill_through_queue (tests.test_bot.TestExchange.test_resting_fill_through_queue) ... ok
+test_resting_fill_when_ask_crosses (tests.test_bot.TestExchange.test_resting_fill_when_ask_crosses) ... ok
+test_same_snapshot_liquidity_not_reused (tests.test_bot.TestExchange.test_same_snapshot_liquidity_not_reused) ... ok
+test_sell_and_settle (tests.test_bot.TestExchange.test_sell_and_settle) ... ok
+test_taker_walks_book_with_fees (tests.test_bot.TestExchange.test_taker_walks_book_with_fees) ... ok
+test_tick_rounding_and_cash_reservation (tests.test_bot.TestExchange.test_tick_rounding_and_cash_reservation) ... ok
+test_docs_example (tests.test_bot.TestFees.test_docs_example) ... ok
+test_near_one_and_disabled (tests.test_bot.TestFees.test_near_one_and_disabled) ... ok
+test_ecb_number_first_wording (tests.test_bot.TestGammaPaging.test_ecb_number_first_wording) ... ok
+test_pages_until_empty_even_when_capped_at_100 (tests.test_bot.TestGammaPaging.test_pages_until_empty_even_when_capped_at_100) ... /home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f81511325c0>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f8151131120>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f8151132020>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f8151132200>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f8151c20220>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f81511324d0>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f8151131990>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f81511318a0>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f8151130e50>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f81511316c0>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f8151132890>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f81511317b0>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f8151132d40>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f8151132e30>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f8151132f20>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f8151133010>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f81511334c0>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f81511335b0>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/claude/polymarket-settlement-bot/tests/test_bot.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f81511336a0>
+  d.update(over)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_any_hit_is_unknown (tests.test_bot.TestNews.test_any_hit_is_unknown) ... ok
+test_no_news_decides_status_quo (tests.test_bot.TestNews.test_no_news_decides_status_quo) ... ok
+test_off_by_default_and_matches (tests.test_bot.TestNews.test_off_by_default_and_matches) ... ok
+test_red_flag_exempt_only_for_news (tests.test_bot.TestNews.test_red_flag_exempt_only_for_news) ... ok
+test_waits_for_grace (tests.test_bot.TestNews.test_waits_for_grace) ... ok
+test_market_fields (tests.test_bot.TestParsing.test_market_fields) ... ok
+test_parse_ts (tests.test_bot.TestParsing.test_parse_ts) ... ok
+test_resolved_outcome (tests.test_bot.TestParsing.test_resolved_outcome) ... ok
+test_budget_caps (tests.test_bot.TestRisk.test_budget_caps) ... ok
+test_candidate_outcome_no_side (tests.test_bot.TestRules.test_candidate_outcome_no_side) ... ok
+test_pass (tests.test_bot.TestRules.test_pass) ... ok
+test_red_flag_and_dispute_and_horizon (tests.test_bot.TestRules.test_red_flag_and_dispute_and_horizon) ... ok
+test_final (tests.test_bot.TestSports.test_final) ... ok
+test_in_progress (tests.test_bot.TestSports.test_in_progress) ... ok
+test_aud009_aud051_kill_9_mid_write_leaves_a_consistent_database (tests.test_crash.TestCrashRecovery.test_aud009_aud051_kill_9_mid_write_leaves_a_consistent_database) ... 
+[crash test] 5 kill -9 restarts, 3256 committed orders, integrity ok, books reconcile
+ok
+
+----------------------------------------------------------------------
+Ran 96 tests in 2.326s
+
+OK
+exit code: 0

@@ -597,7 +597,7 @@ class TestEngine(unittest.TestCase):
         eng.scan(self.now)
         eng.manage(self.now)
         out = report(ex)
-        self.assertIn("won 1", out)
+        self.assertIn("outcome right 1", out)
         self.assertIn("taker fills: 1", out)
 
 
