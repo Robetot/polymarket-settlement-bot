@@ -178,6 +178,8 @@ GROUND_TRUTH = [
     ("Will Bitcoin be $100,000 or more on December 18?", "higher", "BTC/USDT", 100500, AFTER, (U, None)),
     ("Will Bitcoin be no less than $100,000 on December 18?", "higher", "BTC/USDT", 100500, AFTER, (U, None)),
     ("Will Bitcoin be above $90,000 or below $80,000 on December 18?", "higher", "BTC/USDT", 95000, AFTER, (U, None)),
+    # a range written as "above ... and below ..." (plain meaning: No at 96,000; "above" alone would say Yes)
+    ("Will Bitcoin close above $90,000 and below $95,000 on December 18?", "higher", "BTC/USDT", 96000, AFTER, (U, None)),
     ("Will Bitcoin never be below $100,000 on December 18?", "lower", "BTC/USDT", 100500, AFTER, (U, None)),
     ("Will Bitcoin be around $100,000 on December 18?", "higher", "BTC/USDT", 100500, AFTER, (U, None)),
 ]
@@ -200,7 +202,7 @@ class TestCryptoWordingGroundTruth(unittest.TestCase):
 
     def test_table_size_and_balance(self):
         kinds = [w[0] for *_, w in GROUND_TRUTH]
-        self.assertGreaterEqual(len(GROUND_TRUTH), 35)
+        self.assertGreaterEqual(len(GROUND_TRUTH), 38)
         self.assertGreaterEqual(kinds.count(U), 15)  # at least as many must-refuse rows as must-decide
 
     def test_other_venue_is_not_routed_to_the_binance_checker(self):
@@ -217,6 +219,7 @@ class TestSafetyFilters(unittest.TestCase):
         from settlebot.exchange import PaperExchange
         c = cfg()
         ex = PaperExchange(":memory:", c["risk"]["bankroll_usd"], c["fees"])
+        self.addCleanup(ex.db.close)
         return Engine(c, ex, FakeGamma([row]), FakeClob(), [checker]), ex
 
     def orders(self, ex):
