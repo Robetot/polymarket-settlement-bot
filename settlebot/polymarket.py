@@ -186,7 +186,8 @@ class Gamma:
     def markets_ending_between(self, start: datetime, end: datetime) -> list[Market]:
         out: list[Market] = []
         seen: set[str] = set()
-        for page in range(self.max_pages):
+        offset = 0
+        for _ in range(self.max_pages):
             rows = http.get_json(f"{self.base}/markets", {
                 "active": "true",
                 "closed": "false",
@@ -195,10 +196,11 @@ class Gamma:
                 "order": "volumeNum",
                 "ascending": "false",
                 "limit": self.page_size,
-                "offset": page * self.page_size,
+                "offset": offset,
             }, timeout=self.timeout)
             if not isinstance(rows, list) or not rows:
                 break
+            offset += len(rows)  # Gamma caps a page at 100 rows whatever limit we ask for
             for r in rows:
                 try:
                     m = Market.from_gamma(r)
@@ -208,8 +210,6 @@ class Gamma:
                 if m.id not in seen:
                     seen.add(m.id)
                     out.append(m)
-            if len(rows) < self.page_size:
-                break
         return out
 
     def market(self, market_id: str) -> Market | None:

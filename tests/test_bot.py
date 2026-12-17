@@ -361,6 +361,26 @@ class TestNews(unittest.TestCase):
         self.assertIsNone(check_rules(m, now, c["rules"], c["scan"], family="news"))
 
 
+class TestGammaPaging(unittest.TestCase):
+    def test_pages_until_empty_even_when_capped_at_100(self):
+        from settlebot.polymarket import Gamma
+        pages = [[gamma_market(id=str(i)) for i in range(a, b)] for a, b in ((0, 100), (100, 200), (200, 230))]
+        calls = []
+
+        def fake(url, params, timeout=None):
+            calls.append(params["offset"])
+            return pages[len(calls) - 1] if len(calls) <= len(pages) else []
+        with mock.patch.object(http, "get_json", side_effect=fake):
+            got = Gamma("https://g", page_size=500, max_pages=10).markets_ending_between(
+                datetime(2026, 12, 16, tzinfo=UTC), datetime(2026, 12, 18, tzinfo=UTC))
+        self.assertEqual(len(got), 230)
+        self.assertEqual(calls, [0, 100, 200, 230])
+
+    def test_ecb_number_first_wording(self):
+        pred, _ = market_condition("Will the ECB announce a 25 bps increase at the December 2026 meeting?")
+        self.assertTrue(pred(25) and not pred(0))
+
+
 class TestRisk(unittest.TestCase):
     def test_budget_caps(self):
         r = DEFAULTS["risk"]

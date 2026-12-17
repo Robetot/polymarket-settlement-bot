@@ -17,8 +17,8 @@ DEFAULTS: dict[str, Any] = {
         "gamma_url": "https://gamma-api.polymarket.com",
         "clob_url": "https://clob.polymarket.com",
         "timeout_sec": 15,
-        "page_size": 500,
-        "max_pages": 10,
+        "page_size": 100,  # Gamma returns at most 100 rows per page
+        "max_pages": 40,
     },
     "scan": {
         # Markets whose endDate is within [now - lookback_hours, now + horizon_hours].

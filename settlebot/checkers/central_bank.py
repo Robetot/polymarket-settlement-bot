@@ -38,6 +38,8 @@ BANKS = {
 }
 RE_NOCHANGE = re.compile(r"\bno change\b", re.I)
 RE_MOVE = re.compile(r"\b(increase|raise|hike|decrease|cut|lower|reduce)s?\b.*?(\d+)\s*(\+)?\s*bps", re.I)
+# "a 25 bps increase", "50+ bps cut"
+RE_MOVE_AFTER = re.compile(r"(\d+)\s*(\+)?\s*bps\s+(increase|raise|hike|decrease|cut|lower|reduction)", re.I)
 SENT = r"(?:[^.]|\.(?=\d))"  # sentence characters; a dot inside a number like 0.25 doesn't end it
 RE_DECISION = re.compile(r"decided to (lower|reduce|cut|raise|increase|maintain|keep|leave)\b(" + SENT + r"{0,200})", re.I)
 FRACTIONS = {"1/4": 25, "1/2": 50, "3/4": 75, "one-quarter": 25, "one-half": 50, "a quarter": 25}
@@ -59,10 +61,15 @@ def market_condition(q: str):
     if RE_NOCHANGE.search(q):
         return (lambda c: c == 0), "no change"
     mv = RE_MOVE.search(q)
-    if not mv:
-        return None
-    sign = 1 if mv.group(1).lower() in ("increase", "raise", "hike") else -1
-    n, plus = int(mv.group(2)) * sign, bool(mv.group(3))
+    if mv:
+        verb, num, plus = mv.group(1), mv.group(2), mv.group(3)
+    else:
+        mv = RE_MOVE_AFTER.search(q)
+        if not mv:
+            return None
+        num, plus, verb = mv.group(1), mv.group(2), mv.group(3)
+    sign = 1 if verb.lower() in ("increase", "raise", "hike") else -1
+    n, plus = int(num) * sign, bool(plus)
     if plus:
         return ((lambda c: c >= n) if sign > 0 else (lambda c: c <= n)), f"{n:+d}+ bps"
     return (lambda c: c == n), f"{n:+d} bps"
