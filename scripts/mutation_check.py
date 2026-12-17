@@ -25,7 +25,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 TIMEOUT = 180
 
 # (audit ids, file, exact text to replace, replacement, what the mutation breaks)
-# DB-FK and DB-MIG are the follow-ups from the database review (foreign keys, v3 migration), not audit IDs.
+# GAMMA is the market-list fix after live run #2. DB-FK and DB-MIG are the follow-ups from the database review (foreign keys, v3 migration), not audit IDs.
 MUTATIONS = [
     ("AUD-033", "settlebot/exchange.py", "return int((Decimal(str(x)) * U).to_integral_value(rounding=ROUND_HALF_EVEN))",
      "return int(x * U)", "convert money through floats (truncating)"),
@@ -44,6 +44,11 @@ MUTATIONS = [
      "run the v3 migration outside one transaction"),
     ("DB-MIG", "settlebot/exchange.py", "                if abs(cash[0] - log) > LEGACY_TOLERANCE_U:",
      "                if False:", "migrate books whose cash doesn't match the cash log"),
+    ("GAMMA", "settlebot/polymarket.py", "            cursor = nxt\n", "            break\n",
+     "read only the first page of markets"),
+    ("GAMMA", "settlebot/polymarket.py", '                d = http.get_json(f"{self.base}/markets/keyset", q, timeout=self.timeout)',
+     '                d = http.get_json(f"{self.base}/markets", dict(q, offset=0), timeout=self.timeout)',
+     "go back to the offset-paged market list"),
     ("AUD-013", ".github/workflows/tests.yml", "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
      "actions/checkout@v4", "use a movable tag instead of a commit"),
     ("AUD-014", "settlebot/http.py", 'if p.scheme != "https" or not p.hostname:', "if not p.hostname:",

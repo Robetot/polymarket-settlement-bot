@@ -362,19 +362,55 @@ class TestNews(unittest.TestCase):
 
 
 class TestGammaPaging(unittest.TestCase):
-    def test_pages_until_empty_even_when_capped_at_100(self):
+    START, END = datetime(2026, 12, 16, tzinfo=UTC), datetime(2026, 12, 18, tzinfo=UTC)
+
+    def test_reads_every_cursor_page_past_the_old_offset_wall(self):
+        # 2,350 markets: more than Gamma's plain /markets lets you reach by offset (2,100)
         from settlebot.polymarket import Gamma
-        pages = [[gamma_market(id=str(i)) for i in range(a, b)] for a, b in ((0, 100), (100, 200), (200, 230))]
-        calls = []
+        n, calls = 2350, []
 
         def fake(url, params, timeout=None):
-            calls.append(params["offset"])
-            return pages[len(calls) - 1] if len(calls) <= len(pages) else []
+            calls.append((url, dict(params)))
+            self.assertNotIn("offset", params)
+            i = int(params.get("after_cursor", "0"))
+            rows = [gamma_market(id=str(k)) for k in range(i, min(i + 100, n))]
+            return {"markets": rows, **({"next_cursor": str(i + 100)} if i + 100 < n else {})}
         with mock.patch.object(http, "get_json", side_effect=fake):
-            got = Gamma("https://g", page_size=500, max_pages=10).markets_ending_between(
-                datetime(2026, 12, 16, tzinfo=UTC), datetime(2026, 12, 18, tzinfo=UTC))
-        self.assertEqual(len(got), 230)
-        self.assertEqual(calls, [0, 100, 200, 230])
+            g = Gamma("https://g", page_size=500, max_pages=100)
+            got = g.markets_ending_between(self.START, self.END)
+        self.assertEqual(len(got), n)
+        self.assertFalse(g.truncated)
+        self.assertTrue(all(u == "https://g/markets/keyset" for u, _ in calls))
+        self.assertEqual(calls[0][1]["limit"], 100)
+        self.assertNotIn("after_cursor", calls[0][1])
+        self.assertEqual([p.get("after_cursor") for _, p in calls[1:3]], ["100", "200"])
+
+    def test_a_failed_page_fails_the_scan_instead_of_cutting_it_short(self):
+        from settlebot.polymarket import Gamma
+        first = {"markets": [gamma_market(id="1")], "next_cursor": "a"}
+        with mock.patch.object(http, "get_json", side_effect=[first, http.HttpError("GET x failed: HTTP 500")]):
+            with self.assertRaises(http.HttpError):
+                Gamma("https://g").markets_ending_between(self.START, self.END)
+
+    def test_unknown_sort_field_falls_back_to_unsorted(self):
+        from settlebot.polymarket import Gamma
+        seen = []
+
+        def fake(url, params, timeout=None):
+            seen.append(dict(params))
+            if "order" in params:
+                raise http.HttpError("GET x failed: HTTP 422")
+            return {"markets": [gamma_market(id="7")]}
+        with mock.patch.object(http, "get_json", side_effect=fake), self.assertLogs("settlebot", "WARNING"):
+            got = Gamma("https://g").markets_ending_between(self.START, self.END)
+        self.assertEqual([m.id for m in got], ["7"])
+        self.assertEqual(len(seen), 2)
+
+    def test_unexpected_shape_is_an_error(self):
+        from settlebot.polymarket import Gamma
+        with mock.patch.object(http, "get_json", return_value=[gamma_market()]):
+            with self.assertRaises(http.HttpError):
+                Gamma("https://g").markets_ending_between(self.START, self.END)
 
     def test_ecb_number_first_wording(self):
         pred, _ = market_condition("Will the ECB announce a 25 bps increase at the December 2026 meeting?")
