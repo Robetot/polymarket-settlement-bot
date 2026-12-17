@@ -32,7 +32,7 @@ python3 scripts/mutation_check.py                    # breaks each safeguard on 
 `mutation_check.py` copies the repo to a temp folder, applies one deliberate bug at a time to a
 safeguard below, and runs the suite. "killed" means a test failed, so that safeguard is guarded.
 It includes one harmless control edit that must survive, to show the harness can report a
-survivor. Last run: 34 of 34 mutations killed, control survived (`audit/mutation-log.txt`).
+survivor. Last run: 34 of 34 mutations killed, control survived (`audit/mutation-log.txt`, commit `d482817`).
 Writing it found two tests that did not really guard their fix (kline no-progress stop and the
 backup integrity check); both tests were strengthened before that run.
 

@@ -1,5 +1,5 @@
-mutation check  commit b71b4c0  python 3.13.18  2026-12-17 13:51:51Z
-baseline (no mutation): tests pass  2.5s
+mutation check  commit d482817  python 3.13.18  2026-12-17 13:56:09Z
+baseline (no mutation): tests pass  2.6s
 killed            AUD-014  settlebot/http.py                      allow plain http URLs
 killed            AUD-021  settlebot/http.py                      follow redirects to http
 killed            AUD-017  settlebot/http.py                      keep the auth header on a cross-host redirect
