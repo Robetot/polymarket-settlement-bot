@@ -142,8 +142,13 @@ or a late UMA dispute can lose the bet. If you turn it on, it gets its own 3% ba
 - One loss at 99¢ wipes out roughly 100 wins at 1¢ each. Judge the bot on a few hundred
   paper trades before considering anything else.
 - Simulation limits: fills ignore latency, our own market impact and real queue position;
-  maker fills are an estimate (`exchange.queue_credit`). Money uses floats rounded to cents and
-  5 dp fees, which is fine for paper results but not an accounting ledger.
+  maker fills are an estimate (`exchange.queue_credit`).
+- Accounting is exact: money and shares are stored as whole millionths (USDC's precision) and the
+  ledger only adds and subtracts integers. Fees keep the venue's 5-decimal rounding, and a partial
+  sell's cost basis is rounded half-to-even to the millionth (the last sell takes the rest).
+- Upgrading an older database (schema v1/v2, float amounts) converts it in one step on the next
+  start, inside one transaction. It stops without changing anything if the old books are off by
+  more than a cent. Make a `backup` first anyway.
 - Not covered yet: other central banks (SNB, RBA, BoC …), soccer (draws), spreads/totals,
   elections and other one-off events. Those show up as "no checker" in the report.
 
