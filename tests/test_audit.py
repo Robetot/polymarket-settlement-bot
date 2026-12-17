@@ -119,7 +119,7 @@ class TestDataValidation(unittest.TestCase):
 
     def test_aud030_malformed_rows_counted_not_silent(self):
         rows = [gamma_market(id="1"), gamma_market(id="2", outcomePrices='["nan","x"]'), "garbage"]
-        with mock.patch.object(http, "get_json", side_effect=[rows, []]), self.assertLogs("settlebot", "WARNING"):
+        with mock.patch.object(http, "get_json", side_effect=[{"markets": rows}]), self.assertLogs("settlebot", "WARNING"):
             g = Gamma("https://g", page_size=100, max_pages=5)
             got = g.markets_ending_between(NOW - timedelta(days=1), NOW + timedelta(days=9))
         self.assertEqual([m.id for m in got], ["1"])
@@ -127,8 +127,10 @@ class TestDataValidation(unittest.TestCase):
         self.assertFalse(g.truncated)
 
     def test_aud030_page_cap_is_reported(self):
-        page = [gamma_market(id=str(i)) for i in range(100)]
-        with mock.patch.object(http, "get_json", return_value=page), self.assertLogs("settlebot", "WARNING"):
+        pages = iter({"markets": [gamma_market(id=f"{p}-{i}") for i in range(100)], "next_cursor": f"c{p}"}
+                     for p in range(5))
+        with mock.patch.object(http, "get_json", side_effect=lambda *a, **k: next(pages)), \
+                self.assertLogs("settlebot", "WARNING"):
             g = Gamma("https://g", page_size=100, max_pages=2)
             g.markets_ending_between(NOW - timedelta(days=1), NOW + timedelta(days=9))
         self.assertTrue(g.truncated)
