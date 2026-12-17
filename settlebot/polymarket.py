@@ -197,6 +197,12 @@ class OrderBook:
         return sh, usd
 
 
+# Gamma's keyset list documents snake_case sort fields but live run #3 refused "volume_num";
+# the market JSON itself says "volumeNum". Try each once, remember the first that works,
+# and read unsorted if none does.
+SORT_FIELDS = ("volumeNum", "volume_num")
+
+
 class Gamma:
     def __init__(self, base_url: str, timeout: float = 15, page_size: int = 500, max_pages: int = 10):
         self.base = base_url.rstrip("/")
@@ -204,6 +210,8 @@ class Gamma:
         self.page_size = page_size
         self.max_pages = max_pages
         self.malformed = 0      # rows skipped in the last scan because they didn't parse
+        self.sort: str | None = None  # sort field Gamma accepted, found on the first scan
+        self._sorts = list(SORT_FIELDS)
         self.truncated = False  # True if the last scan hit max_pages before an empty page
 
     def markets_ending_between(self, start: datetime, end: datetime) -> list[Market]:
@@ -221,23 +229,31 @@ class Gamma:
             "closed": "false",
             "end_date_min": start.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "end_date_max": end.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "order": "volume_num",       # busiest first, so a page cap drops the quietest markets
-            "ascending": "false",
             "limit": min(self.page_size, 100),  # keyset allows 1-100
         }
+        if self._sorts:                  # busiest first, so a page cap drops the quietest markets
+            params.update(order=self._sorts[0], ascending="false")
         self.malformed, self.truncated = 0, True
         for page in range(self.max_pages):
             q = dict(params, after_cursor=cursor) if cursor else params
-            try:
-                d = http.get_json(f"{self.base}/markets/keyset", q, timeout=self.timeout)
-            except http.HttpError as e:
-                if page == 0 and "order" in params and "HTTP 422" in str(e):
-                    # sort field not accepted: read unsorted rather than not at all
-                    log.warning("Gamma refused the sort order (%s); reading markets unsorted", e)
-                    params.pop("order"); params.pop("ascending")
-                    d = http.get_json(f"{self.base}/markets/keyset", params, timeout=self.timeout)
-                else:
-                    raise
+            while True:
+                try:
+                    d = http.get_json(f"{self.base}/markets/keyset", q, timeout=self.timeout)
+                    break
+                except http.HttpError as e:
+                    if not (page == 0 and "order" in params and "HTTP 422" in str(e)):
+                        raise
+                    # sort field not accepted: try the next one, then read unsorted rather than not at all
+                    refused = self._sorts.pop(0)
+                    if self._sorts:
+                        params["order"] = self._sorts[0]
+                    else:
+                        params.pop("order"); params.pop("ascending")
+                    log.warning("Gamma refused sort field %r; %s", refused,
+                                f"trying {params['order']!r}" if "order" in params else "reading markets unsorted")
+                    q = params
+            if page == 0:
+                self.sort = params.get("order")
             if not isinstance(d, dict) or not isinstance(d.get("markets"), list):
                 raise http.HttpError(f"Gamma keyset page {page + 1}: unexpected response shape")
             for r in d["markets"]:

@@ -2,6 +2,7 @@
 
 Handles three families (Yes/No outcomes, description must name Binance):
   * "above X on <date>"        -> close of the 1m candle at the market's endDate
+    (also "greater than X"; "below X" / "less than X" use the same candle)
   * "between X and Y on <date>" -> same candle
   * "reach X" / "dip to X" over a date window -> any 1m High >= X / Low <= X in the window
 
@@ -34,7 +35,8 @@ MONTHS = {m: i for i, m in enumerate(
      "september", "october", "november", "december"], start=1)}
 
 NUM = r"\$?([\d][\d,]*(?:\.\d+)?)\s*(k)?"
-RE_ABOVE = re.compile(rf"\babove\s+{NUM}", re.I)
+RE_ABOVE = re.compile(rf"\b(?:above|greater than)\s+{NUM}", re.I)
+RE_BELOW = re.compile(rf"\b(?:below|less than)\s+{NUM}", re.I)
 RE_BETWEEN = re.compile(rf"\bbetween\s+{NUM}\s+and\s+{NUM}", re.I)
 RE_REACH = re.compile(rf"\b(reach|hit)\s+{NUM}", re.I)
 RE_DIP = re.compile(rf"\bdip\s+to\s+{NUM}", re.I)
@@ -148,6 +150,11 @@ class CryptoChecker(Checker):
             if (a := RE_ABOVE.search(q)):
                 x = _num(a.group(1), a.group(2))
                 return self._close_at(m, now, sym, lambda c: c > x, f"{sym} close > {x:g}", edges=(x,))
+            if (lt := RE_BELOW.search(q)):
+                x = _num(lt.group(1), lt.group(2))
+                if not re.search(r"\b(lower|less) than\b|\bbelow\b", m.description, re.I):
+                    return Verdict.unknown("question says below but the rules don't say lower than")
+                return self._close_at(m, now, sym, lambda c: c < x, f"{sym} close < {x:g}", edges=(x,))
             if (r := RE_REACH.search(q)):
                 return self._touch(m, now, sym, _num(r.group(2), r.group(3)), up=True)
             if (d := RE_DIP.search(q)):

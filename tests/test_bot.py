@@ -159,6 +159,21 @@ class TestCrypto(unittest.TestCase):
         self.assertEqual(early.status, Status.UNDECIDED)
         self.assertEqual((late.status, late.winner), (Status.DECIDED, "Yes"))
 
+    def test_greater_than_and_less_than_wording(self):
+        # live run #3: "greater than" / "less than" questions were "unrecognised"
+        def mk(q, word):
+            desc = (f"Resolves Yes if the Binance 1 minute candle for XRP/USDT 12:00 in the ET timezone (noon) on "
+                    f"the date specified has a final Close price {word} than the price specified.")
+            return Market.from_gamma(gamma_market(question=q, description=desc, endDate="2026-12-18T17:00:00Z"))
+        after = datetime(2026, 12, 18, 17, 5, tzinfo=UTC)
+        with mock.patch.object(http, "get_json", fake_klines(close=1.25)):
+            gt = self.c.check(mk("Will the price of XRP be greater than $1.20 on December 18?", "higher"), after)
+            lt = self.c.check(mk("Will the price of XRP be less than $0.30 on December 18?", "lower"), after)
+            bad = self.c.check(mk("Will the price of XRP be less than $0.30 on December 18?", "higher"), after)
+        self.assertEqual((gt.status, gt.winner), (Status.DECIDED, "Yes"))
+        self.assertEqual((lt.status, lt.winner), (Status.DECIDED, "No"))
+        self.assertEqual(bad.status, Status.UNKNOWN)
+
     def test_above_closing_at_uses_previous_candle(self):
         desc = ('Resolves Yes if the Binance 1 minute candle for BTC/USDT closing at 12:00 in the ET timezone '
                 '(noon) on the date specified has a final "Close" price higher than the price specified.')
@@ -397,14 +412,37 @@ class TestGammaPaging(unittest.TestCase):
         seen = []
 
         def fake(url, params, timeout=None):
-            seen.append(dict(params))
+            seen.append(params.get("order"))
             if "order" in params:
                 raise http.HttpError("GET x failed: HTTP 422")
             return {"markets": [gamma_market(id="7")]}
         with mock.patch.object(http, "get_json", side_effect=fake), self.assertLogs("settlebot", "WARNING"):
-            got = Gamma("https://g").markets_ending_between(self.START, self.END)
+            g = Gamma("https://g")
+            got = g.markets_ending_between(self.START, self.END)
+            g.markets_ending_between(self.START, self.END)
         self.assertEqual([m.id for m in got], ["7"])
-        self.assertEqual(len(seen), 2)
+        self.assertEqual(seen, ["volumeNum", "volume_num", None, None])  # refused fields are not retried
+        self.assertIsNone(g.sort)
+
+    def test_second_sort_field_is_used_and_remembered(self):
+        from settlebot.polymarket import Gamma
+        seen = []
+
+        def fake(url, params, timeout=None):
+            seen.append((params.get("order"), params.get("after_cursor")))
+            if params.get("order") == "volumeNum":
+                raise http.HttpError("GET x failed: HTTP 422")
+            if "after_cursor" in params:
+                return {"markets": [gamma_market(id="2")]}
+            return {"markets": [gamma_market(id="1")], "next_cursor": "c1"}
+        with mock.patch.object(http, "get_json", side_effect=fake), self.assertLogs("settlebot", "WARNING"):
+            g = Gamma("https://g")
+            got = g.markets_ending_between(self.START, self.END)
+            g.markets_ending_between(self.START, self.END)
+        self.assertEqual([m.id for m in got], ["1", "2"])
+        self.assertEqual(g.sort, "volume_num")
+        self.assertEqual(seen, [("volumeNum", None), ("volume_num", None), ("volume_num", "c1"),
+                                ("volume_num", None), ("volume_num", "c1")])
 
     def test_unexpected_shape_is_an_error(self):
         from settlebot.polymarket import Gamma
