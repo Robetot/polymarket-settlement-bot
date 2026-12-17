@@ -179,6 +179,7 @@ def main(argv: list[str] | None = None) -> int:
                     log.warning("manage: %s", n)
         except Exception:
             ok = False
+            eng.ex.rollback()
             log.exception("manage pass failed; retrying next cycle")
         if last_scan is None or t0 - last_scan >= cfg["scan_interval_sec"]:
             last_scan = t0
@@ -190,6 +191,7 @@ def main(argv: list[str] | None = None) -> int:
                          res.malformed, meq)
             except Exception:
                 ok = False
+                eng.ex.rollback()
                 log.exception("scan failed; retrying next cycle")
         if last_prune is None or t0 - last_prune >= 3600:
             last_prune = t0

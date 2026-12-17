@@ -121,6 +121,7 @@ class Engine:
             try:
                 self._manage_one(market_id, toks, res, now)
             except Exception as e:  # one bad market must not stop the others being managed
+                self.ex.rollback()  # never commit a half-applied fill or settlement
                 res.errors += 1
                 res.notes.append(f"{market_id}: manage failed: {type(e).__name__}: {e}")
                 log.exception("manage failed on market %s", market_id)
@@ -227,6 +228,7 @@ class Engine:
             try:
                 self._scan_one(m, res, now, sc, rules, risk)
             except Exception as e:  # a market that breaks the scan is logged and skipped
+                self.ex.rollback()
                 res.errors += 1
                 log.exception("scan failed on market %s", m.id)
                 self._note(res, m, None, None, None, "skipped", f"internal error: {type(e).__name__}: {e}")

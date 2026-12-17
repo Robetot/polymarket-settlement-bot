@@ -332,6 +332,42 @@ class TestEngineResilience(unittest.TestCase):
         self.assertEqual((res.markets, res.errors), (2, 1))
         self.assertTrue(any("A: manage failed" in n for n in res.notes))
 
+    def test_aud051_error_mid_fill_rolls_back(self):
+        c = cfg()
+        ex = PaperExchange(":memory:", 1000.0, c["fees"])
+        eng = Engine(c, ex, FakeGamma([gamma_market()]), FakeClob(), [StubChecker("Yes")])
+        real = ex._fill
+
+        def half_then_boom(*a, **k):
+            real(*a, **k)          # cash, fill and position rows written...
+            raise OSError("disk")  # ...then the process hits an error before commit
+        with mock.patch.object(ex, "_fill", side_effect=half_then_boom), self.assertLogs("settlebot", "ERROR"):
+            res = eng.scan(NOW)
+        self.assertEqual(res.errors, 1)
+        ex.db.commit()  # a later commit must not persist the half-applied fill
+        self.assertEqual(ex.cash, 1000.0)
+        self.assertEqual(ex.db.execute("SELECT COUNT(*) FROM fills").fetchone()[0], 0)
+        self.assertEqual(ex.reconcile(), [])
+
+    def test_aud051_error_mid_settlement_rolls_back(self):
+        c = cfg()
+        ex = PaperExchange(":memory:", 1000.0, c["fees"])
+        eng = Engine(c, ex, FakeGamma([gamma_market()]), FakeClob(), [StubChecker("Yes")])
+        eng.scan(NOW)
+        before = (ex.cash, ex.open_positions()[0]["shares"])
+        eng.gamma = FakeGamma([gamma_market()], gamma_market(closed=True, outcomePrices='["1","0"]'))
+        real = ex._move_cash
+
+        def pay_then_boom(*a, **k):
+            real(*a, **k)
+            raise OSError("disk")
+        with mock.patch.object(ex, "_move_cash", side_effect=pay_then_boom), self.assertLogs("settlebot", "ERROR"):
+            res = eng.manage(NOW)
+        self.assertEqual(res.errors, 1)
+        ex.db.commit()
+        self.assertEqual((ex.cash, ex.open_positions()[0]["shares"]), before)
+        self.assertEqual(ex.reconcile(), [])
+
     def test_aud055_caches_are_bounded(self):
         c = cfg()
         ex = PaperExchange(":memory:", 1000.0, c["fees"])

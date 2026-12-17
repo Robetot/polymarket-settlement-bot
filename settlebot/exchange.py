@@ -244,6 +244,11 @@ class PaperExchange:
                         (bid if bid is not None else 0.0, now_iso(now), book.token_id))
         self.db.commit()
 
+    def rollback(self) -> None:
+        """Undo a half-written change (an order, fill or settlement interrupted by an error)."""
+        if self.db.in_transaction:
+            self.db.rollback()
+
     def forget_books(self, keep: set[str]) -> None:
         """Drop same-snapshot liquidity bookkeeping for tokens no longer in play (bounds memory)."""
         for tok in list(self._used):
