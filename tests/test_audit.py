@@ -7,6 +7,7 @@ import math
 import os
 import sqlite3
 import tempfile
+import types
 import unittest
 import urllib.request
 from contextlib import redirect_stdout
@@ -495,12 +496,15 @@ class TestCli(unittest.TestCase):
         def mono():
             t["now"] += 7.0
             return t["now"]
+
+        def wall(*_):
+            raise AssertionError("wall clock used for scheduling")
+        # Only the bot's own `time` is replaced; logging keeps the real clock (3.11/3.12 call time.time()).
+        fake_time = types.SimpleNamespace(monotonic=mono, sleep=lambda s: None, time=wall)
         d = tempfile.mkdtemp()
         with mock.patch.dict(os.environ, {"SETTLEBOT_DB": os.path.join(d, "x.db")}), \
                 mock.patch.object(cli, "make_engine", return_value=Eng()), \
-                mock.patch.object(cli.time, "monotonic", side_effect=mono), \
-                mock.patch.object(cli.time, "sleep"), \
-                mock.patch.object(cli.time, "time", side_effect=AssertionError("wall clock used for scheduling")), \
+                mock.patch.object(cli, "time", fake_time), \
                 mock.patch.object(cli.signal, "signal"), \
                 self.assertLogs("settlebot", "ERROR") as logs:
             self.assertEqual(cli.main(["run", "--minutes", "30"]), 0)
