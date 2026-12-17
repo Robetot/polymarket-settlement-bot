@@ -168,12 +168,24 @@ class TestCheckers(unittest.TestCase):
         self.assertIn("news", fams(dict(base, news=dict(base["news"], enabled=True))))
         self.assertIn("crypto", fams(base))
 
-    def test_aud018_klines_loop_is_bounded(self):
+    def test_aud018_klines_stops_when_a_page_does_not_advance(self):
         c = CryptoChecker(DEFAULTS["checkers"]["crypto"])
         stuck = [[0, "1", "2", "0.5", "1"]]  # open time never advances
         with mock.patch.object(http, "get_json", return_value=stuck) as g:
             c.klines("BTCUSDT", "1m", datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 1, 2, tzinfo=UTC))
-        self.assertLessEqual(g.call_count, 50)
+        self.assertEqual(g.call_count, 1)
+
+    def test_aud018_klines_page_count_is_capped(self):
+        c = CryptoChecker(DEFAULTS["checkers"]["crypto"])
+        t = {"ms": int(datetime(2020, 1, 1, tzinfo=UTC).timestamp() * 1000)}
+
+        def full_page(*a, **k):  # full 1,000-candle pages over a 6-year window (~3,000 pages uncapped)
+            rows = [[t["ms"] + i * 60_000, "1", "2", "0.5", "1"] for i in range(1000)]
+            t["ms"] += 1000 * 60_000
+            return rows
+        with mock.patch.object(http, "get_json", side_effect=full_page) as g:
+            c.klines("BTCUSDT", "1m", datetime(2020, 1, 1, tzinfo=UTC), datetime(2026, 1, 1, tzinfo=UTC))
+        self.assertEqual(g.call_count, 50)
 
     def test_aud019_checker_exception_becomes_unknown_not_trade(self):
         class Boom(StubChecker):
@@ -280,6 +292,14 @@ class TestStorage(unittest.TestCase):
         db = sqlite3.connect(dest)
         self.assertEqual(db.execute("SELECT value FROM account WHERE key='cash'").fetchone()[0], 1000.0)
         db.close()
+
+    def test_aud054_backup_fails_loudly_if_copy_is_corrupt(self):
+        ex = PaperExchange(self.path, 1000.0, DEFAULTS["fees"])
+        with mock.patch.object(PaperExchange, "_integrity_check", return_value="*** page 2 is corrupt"):
+            with self.assertRaises(RuntimeError):
+                ex.backup(os.path.join(self.dir, "bad.db"))
+        self.assertEqual(PaperExchange._integrity_check(self.path), "ok")
+        ex.db.close()
 
     def test_aud006_old_observations_pruned(self):
         ex = PaperExchange(":memory:", 1000.0, DEFAULTS["fees"])
@@ -435,7 +455,57 @@ class TestReport(unittest.TestCase):
         self.assertIn("   500  skipped     no checker", out)
 
 
+class TestWorkflows(unittest.TestCase):
+    ROOT = os.path.join(os.path.dirname(__file__), "..", ".github", "workflows")
+
+    def read(self, name):
+        with open(os.path.join(self.ROOT, name)) as f:
+            return f.read()
+
+    def test_aud001_tests_run_on_push_and_pull_request(self):
+        wf = self.read("tests.yml")
+        self.assertRegex(wf, r"(?m)^on:\s*\n(\s+push:.*\n)(\s+pull_request:)")
+        self.assertIn("unittest discover", wf)
+
+    def test_aud002_no_masked_failures(self):
+        for name in ("tests.yml", "live-paper-test.yml"):
+            wf = self.read(name)
+            self.assertNotIn("|| true", wf, name)
+            self.assertNotIn("continue-on-error", wf, name)
+            self.assertRegex(wf, r"(?m)^defaults:\s*\n\s+run:\s*\n\s+shell: bash", name)  # -eo pipefail
+        self.assertIn("name: Verdict", self.read("live-paper-test.yml"))
+
+
 class TestCli(unittest.TestCase):
+    def test_aud057_aud052_run_loop_uses_monotonic_clock_and_flags_failure_streaks(self):
+        from settlebot import __main__ as cli
+
+        class Ex:
+            def rollback(self): pass
+            def prune_observations(self, days): return 0
+            def marked_equity(self): return 0.0, 0
+
+        class Eng:
+            ex = Ex()
+            def manage(self): raise RuntimeError("source down")
+            def scan(self): raise RuntimeError("source down")
+
+        t = {"now": 1000.0}
+
+        def mono():
+            t["now"] += 7.0
+            return t["now"]
+        d = tempfile.mkdtemp()
+        with mock.patch.dict(os.environ, {"SETTLEBOT_DB": os.path.join(d, "x.db")}), \
+                mock.patch.object(cli, "make_engine", return_value=Eng()), \
+                mock.patch.object(cli.time, "monotonic", side_effect=mono), \
+                mock.patch.object(cli.time, "sleep"), \
+                mock.patch.object(cli.time, "time", side_effect=AssertionError("wall clock used for scheduling")), \
+                mock.patch.object(cli.signal, "signal"), \
+                self.assertLogs("settlebot", "ERROR") as logs:
+            self.assertEqual(cli.main(["run", "--minutes", "30"]), 0)
+        self.assertTrue(any("cycles in a row have failed" in m for m in logs.output))
+
     def test_aud054_backup_command(self):
         from settlebot.__main__ import main
         d = tempfile.mkdtemp()

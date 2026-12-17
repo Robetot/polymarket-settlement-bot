@@ -286,16 +286,27 @@ class PaperExchange:
 
     def backup(self, dest: str) -> str:
         """Copy the database with SQLite's online backup API, then integrity-check the copy."""
+        if self.db.in_transaction:  # a backup would wait forever on our own write lock
+            raise RuntimeError("uncommitted changes on this connection; refusing to back up")
         os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
         out = sqlite3.connect(dest)
         try:
             self.db.backup(out)
-            ok = out.execute("PRAGMA integrity_check").fetchone()[0]
         finally:
             out.close()
+        ok = self._integrity_check(dest)
         if ok != "ok":
             raise RuntimeError(f"backup integrity check failed: {ok}")
         return dest
+
+    @staticmethod
+    def _integrity_check(path: str) -> str:
+        """Re-open the file from disk and let SQLite check every page."""
+        db = sqlite3.connect(path)
+        try:
+            return db.execute("PRAGMA integrity_check").fetchone()[0]
+        finally:
+            db.close()
 
     # ------------------------------------------------------------- fee helpers
     @staticmethod
