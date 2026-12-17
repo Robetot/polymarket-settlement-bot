@@ -1,5 +1,5 @@
-mutation check  commit 42de395  python 3.13.18  2026-12-17 15:34:38Z
-baseline (no mutation): tests pass  8.0s
+mutation check  commit 5a43857  python 3.13.18  2026-12-17 18:57:59Z
+baseline (no mutation): tests pass  13.2s
 killed            AUD-033  settlebot/exchange.py                  convert money through floats (truncating)
       caught by  FAIL TestExactAccounting.test_buys_sells_and_settlement_are_exact_to_the_millionth: AssertionError: 8.029999 != 8.03
 killed            AUD-033  settlebot/exchange.py                  round partial-sell cost basis down instead of half-even
@@ -15,6 +15,83 @@ killed            DB-MIG   settlebot/exchange.py                  run the v3 mig
       caught by  FAIL TestMigrationCrash.test_crash_at_every_step_of_the_migration_is_recoverable: AssertionError: 0 not greater than 20
 killed            DB-MIG   settlebot/exchange.py                  migrate books whose cash doesn't match the cash log
       caught by  FAIL TestMigrationV3.test_books_that_do_not_add_up_are_refused_not_rounded_away: AssertionError: RuntimeError not raised
+killed            GAMMA    settlebot/polymarket.py                read only the first page of markets
+      caught by  FAIL TestGammaPaging.test_a_failed_page_fails_the_scan_instead_of_cutting_it_short: AssertionError: HttpError not raised
+      caught by  FAIL TestGammaPaging.test_reads_every_cursor_page_past_the_old_offset_wall: AssertionError: 100 != 2350
+      caught by  FAIL TestGammaPaging.test_second_sort_field_is_used_and_remembered: AssertionError: Lists differ: ['1'] != ['1', '2']
+      caught by  FAIL TestCompleteness.test_edges_of_the_window_are_inside: AssertionError: False is not true
+      ... and 21 more failing tests
+killed            GAMMA    settlebot/polymarket.py                go back to the offset-paged market list
+      caught by  ERROR TestCompleteness.test_edges_of_the_window_are_inside: settlebot.http.HttpError: GET https://g/markets failed: HTTP 422
+      caught by  ERROR TestCompleteness.test_edges_of_the_window_are_inside: settlebot.http.HttpError: GET https://g/markets failed: HTTP 422
+      caught by  ERROR TestCompleteness.test_every_market_once_and_nothing_else: settlebot.http.HttpError: GET https://g/markets failed: HTTP 422
+      caught by  ERROR TestCompleteness.test_every_market_once_and_nothing_else: settlebot.http.HttpError: GET https://g/markets failed: HTTP 422
+      ... and 15 more failing tests
+killed (timeout)  GAMMA    settlebot/polymarket.py                retry a refused sort field forever
+      caught by  suite did not finish within 180s
+killed            CRYPTO   settlebot/checkers/crypto.py           trade 'less than' questions whose rules say otherwise
+      caught by  FAIL TestCrypto.test_greater_than_and_less_than_wording: AssertionError: <Status.DECIDED: 'decided'> != <Status.UNKNOWN: 'unknown'>
+      caught by  FAIL TestCryptoWordingGroundTruth.test_table: AssertionError: Lists differ: ["'Will the price of Bitcoin be less than [383 chars]es)"] != []
+killed            SCAN     settlebot/polymarket.py                keep duplicate markets
+      caught by  FAIL TestScanFailures.test_duplicates_across_pages_and_conflicting_copies: AssertionError: 456 != 450
+      caught by  FAIL TestScanFailures.test_duplicates_across_pages_and_conflicting_copies: AssertionError: 452 != 450
+killed            SCAN     settlebot/polymarket.py                keep markets outside the requested end-date window
+      caught by  FAIL TestServerIgnoresWindow.test_out_of_window_rows_are_dropped_and_reported: AssertionError: Items in the first set but not the second:
+      caught by  FAIL TestServerIgnoresWindow.test_out_of_window_rows_are_dropped_and_reported: AssertionError: Items in the first set but not the second:
+killed            SCAN     settlebot/polymarket.py                accept markets with no id
+      caught by  FAIL TestScanFailures.test_missing_fields_and_malformed_rows: AssertionError: Items in the first set but not the second:
+      caught by  FAIL TestScanFailures.test_missing_fields_and_malformed_rows: AssertionError: Items in the first set but not the second:
+killed            SCAN     settlebot/polymarket.py                take a non-text cursor as the last page
+      caught by  FAIL TestScanFailures.test_unexpected_responses_fail_the_scan: AssertionError: HttpError not raised
+      caught by  FAIL TestScanFailures.test_unexpected_responses_fail_the_scan: AssertionError: HttpError not raised
+killed            SCAN     settlebot/polymarket.py                take a repeating cursor as the last page
+      caught by  FAIL TestScanFailures.test_unexpected_responses_fail_the_scan: AssertionError: HttpError not raised
+      caught by  FAIL TestScanFailures.test_unexpected_responses_fail_the_scan: AssertionError: HttpError not raised
+killed            SCAN     settlebot/polymarket.py                stop at an empty page that has a cursor
+      caught by  FAIL TestScanFailures.test_empty_page_with_a_cursor_does_not_end_the_scan: AssertionError: Items in the second set but not the first:
+      caught by  FAIL TestScanFailures.test_empty_page_with_a_cursor_does_not_end_the_scan: AssertionError: Items in the second set but not the first:
+      caught by  FAIL TestScanFailures.test_unexpected_responses_fail_the_scan: AssertionError: HttpError not raised
+killed            SCAN     settlebot/polymarket.py                hide that the page cap cut the scan short
+      caught by  FAIL TestDataValidation.test_aud030_page_cap_is_reported: AssertionError: no logs of level WARNING or higher triggered on settlebot
+      caught by  FAIL TestPageBudget.test_over_budget_is_reported_not_silent: AssertionError: False is not true
+killed            SCAN     settlebot/scan_slices.py               alternative: read slices in time order, not nearest now first
+      caught by  FAIL TestPageBudget.test_sliced_keeps_every_market_near_now: AssertionError: Items in the first set but not the second:
+killed            SCAN     settlebot/scan_slices.py               alternative: overlap slices so edge markets are read twice
+      caught by  FAIL TestCompleteness.test_edges_of_the_window_are_inside: AssertionError: False is not true
+      caught by  FAIL TestCompleteness.test_every_market_once_and_nothing_else: AssertionError: Items in the second set but not the first:
+      caught by  FAIL TestScanFailures.test_missing_fields_and_malformed_rows: AssertionError: 7 != 6
+killed            SCAN     settlebot/scan_slices.py               alternative: keep slicing when the server ignores the date filter
+      caught by  FAIL TestServerIgnoresWindow.test_out_of_window_rows_are_dropped_and_reported: AssertionError: Items in the second set but not the first:
+killed            CRYPTO   settlebot/checkers/crypto.py           trade negated or inclusive wording ('not above', 'or equal')
+      caught by  FAIL TestCryptoWordingGroundTruth.test_table: AssertionError: Lists differ: ["'Will Bitcoin not be above $100,000 on D[578 chars]No)"] != []
+      caught by  FAIL TestSafetyFilters.test_ambiguous_crypto_question_never_trades_end_to_end: AssertionError: Tuples differ: (['1001'], 1) != ([], 0)
+killed            CRYPTO   settlebot/checkers/crypto.py           trade questions that say both above and below
+      caught by  FAIL TestCryptoWordingGroundTruth.test_table: AssertionError: Lists differ: ["'Will Bitcoin close above $90,000 and be[172 chars]es)"] != []
+killed            CRYPTO   settlebot/checkers/crypto.py           trade 'above' questions whose rules say otherwise
+      caught by  FAIL TestCryptoWordingGroundTruth.test_table: AssertionError: Lists differ: ["'Will the price of Bitcoin be above $100[390 chars]es)"] != []
+killed            CRYPTO   settlebot/checkers/crypto.py           decide a close that sits exactly on the line
+      caught by  FAIL TestCryptoWordingGroundTruth.test_table: AssertionError: Lists differ: ["'Will the price of Bitcoin be above $100[605 chars]es)"] != []
+killed            FILTER   settlebot/rules.py                     trade markets below the liquidity floor
+      caught by  FAIL TestSafetyFilters.test_liquidity_floor: AssertionError: None != 'liquidity below minimum'
+killed            FILTER   settlebot/rules.py                     let the liquidity floor slip by $1
+      caught by  FAIL TestSafetyFilters.test_liquidity_floor: AssertionError: None != 'liquidity below minimum'
+killed            FILTER   settlebot/rules.py                     trade markets with vague resolution wording
+      caught by  ERROR TestRules.test_red_flag_and_dispute_and_horizon: TypeError: argument of type 'NoneType' is not iterable
+      caught by  FAIL TestNews.test_red_flag_exempt_only_for_news: AssertionError: unexpectedly None
+      caught by  FAIL TestSafetyFilters.test_every_vague_phrase_is_rejected_in_question_or_rules: AssertionError: None != "vague wording: 'at the sole discretion'"
+      caught by  FAIL TestSafetyFilters.test_every_vague_phrase_is_rejected_in_question_or_rules: AssertionError: None != "vague wording: 'at the sole discretion'"
+      ... and 15 more failing tests
+killed            FILTER   settlebot/rules.py                     check only the rules, not the question, for vague wording
+      caught by  FAIL TestSafetyFilters.test_every_vague_phrase_is_rejected_in_question_or_rules: AssertionError: None != "vague wording: 'at the sole discretion'"
+      caught by  FAIL TestSafetyFilters.test_every_vague_phrase_is_rejected_in_question_or_rules: AssertionError: None != "vague wording: 'at its discretion'"
+      caught by  FAIL TestSafetyFilters.test_every_vague_phrase_is_rejected_in_question_or_rules: AssertionError: None != "vague wording: 'consensus of credible reporting'"
+      caught by  FAIL TestSafetyFilters.test_every_vague_phrase_is_rejected_in_question_or_rules: AssertionError: None != "vague wording: 'credible reporting'"
+      ... and 4 more failing tests
+killed            FILTER   settlebot/engine.py                    trade on an undecided verdict
+      caught by  FAIL TestSafetyFilters.test_only_a_decided_verdict_trades: AssertionError: Tuples differ: (['1001'], 1) != ([], 0)
+killed            FILTER   settlebot/engine.py                    trade on any verdict that names a winner
+      caught by  FAIL TestSafetyFilters.test_only_a_decided_verdict_trades: AssertionError: Tuples differ: (['1001'], 1) != ([], 0)
+      caught by  FAIL TestSafetyFilters.test_only_a_decided_verdict_trades: AssertionError: Tuples differ: (['1001'], 1) != ([], 0)
 killed            AUD-013  .github/workflows/tests.yml            use a movable tag instead of a commit
       caught by  FAIL TestWorkflows.test_aud013_actions_pinned_to_commit_sha: AssertionError: Regex didn't match: '^[\\w.-]+/[\\w.-]+@[0-9a-f]{40}$' not found in 'actions/checkout@v4' : tests.yml: actions/checkout@v...
 killed            AUD-014  settlebot/http.py                      allow plain http URLs
@@ -34,13 +111,18 @@ killed            AUD-016  settlebot/polymarket.py                accept NaN / I
       caught by  FAIL TestDataValidation.test_aud016_nan_best_ask_ignored: AssertionError: nan is not None
       caught by  FAIL TestEngine.test_buy_then_settle: AssertionError: 0 != 1
       caught by  FAIL TestEngine.test_report_runs: AssertionError: 'outcome right 1' not found in '== settlebot paper report (simulated, no real money) ==\nHYPOTHETICAL RESULTS. Fills are ...
+      ... and 2 more failing tests
 killed            AUD-030  settlebot/polymarket.py                skip malformed markets silently
       caught by  FAIL TestDataValidation.test_aud030_malformed_rows_counted_not_silent: AssertionError: 0 != 2
+      caught by  FAIL TestScanFailures.test_missing_fields_and_malformed_rows: AssertionError: 0 != 9
+      caught by  FAIL TestScanFailures.test_missing_fields_and_malformed_rows: AssertionError: 0 != 9
+      caught by  FAIL TestScanFailures.test_non_object_rows_are_counted: AssertionError: 0 != 3
+      ... and 1 more failing tests
 killed            AUD-015  settlebot/checkers/news.py             accept look-alike news domains
       caught by  FAIL TestCheckers.test_aud015_news_domain_allowlist_is_exact: AssertionError: True is not false
       caught by  FAIL TestCheckers.test_aud015_news_ignores_lookalike_domains: AssertionError: Tuples differ: (2, ['x', 'y']) != (1, ['y'])
 killed            AUD-020  settlebot/checkers/__init__.py         turn experimental checkers on by default
-      caught by  FAIL TestCheckers.test_aud020_experimental_checker_off_unless_enabled: AssertionError: 'news' unexpectedly found in {'esports', 'crypto', 'sports', 'news', 'central_bank'}
+      caught by  FAIL TestCheckers.test_aud020_experimental_checker_off_unless_enabled: AssertionError: 'news' unexpectedly found in {'sports', 'news', 'crypto', 'central_bank', 'esports'}
 killed            AUD-018  settlebot/checkers/crypto.py           loop forever on a stuck kline page
       caught by  FAIL TestCheckers.test_aud018_klines_stops_when_a_page_does_not_advance: AssertionError: 50 != 1
 killed            AUD-018  settlebot/checkers/crypto.py           remove the 50-page kline cap
@@ -94,4 +176,5 @@ killed            AUD-052  settlebot/__main__.py                  never flag rep
 killed            AUD-002  .github/workflows/live-paper-test.yml  let `cmd | tee` hide failures
       caught by  FAIL TestWorkflows.test_aud002_no_masked_failures: AssertionError: Regex didn't match: '(?m)^defaults:\\s*\\n\\s+run:\\s*\\n\\s+shell: bash' not found in 'name: Live paper test\n\n# Manual...
 
-42 mutations of safeguards, 1 control; unexpected results: 0
+66 mutations of safeguards, 1 control; unexpected results: 0
+exit 0

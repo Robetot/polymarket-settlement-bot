@@ -1,0 +1,16 @@
+== python 3.11 (Python 3.11.18), commit 5a43857
+Ran 136 tests in 16.538s
+
+OK
+== python 3.12 (Python 3.12.3), commit 5a43857
+Ran 136 tests in 18.388s
+
+OK
+== python 3.13 (Python 3.13.18), commit 5a43857
+Ran 136 tests in 14.916s
+
+OK
+== python 3.13, no network (unshare -rn: empty network namespace)
+Ran 136 tests in 13.936s
+
+OK
