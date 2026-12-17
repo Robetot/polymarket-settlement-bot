@@ -468,6 +468,14 @@ class TestWorkflows(unittest.TestCase):
         self.assertRegex(wf, r"(?m)^on:\s*\n(\s+push:.*\n)(\s+pull_request:)")
         self.assertIn("unittest discover", wf)
 
+    def test_aud013_actions_pinned_to_commit_sha(self):
+        import re
+        for name in ("tests.yml", "live-paper-test.yml"):
+            uses = re.findall(r"(?m)^\s*-?\s*uses:\s*(\S+)", self.read(name))
+            self.assertTrue(uses, name)
+            for u in uses:
+                self.assertRegex(u, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$", f"{name}: {u} is not pinned to a commit")
+
     def test_aud002_no_masked_failures(self):
         for name in ("tests.yml", "live-paper-test.yml"):
             wf = self.read(name)

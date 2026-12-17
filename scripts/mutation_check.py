@@ -26,6 +26,8 @@ TIMEOUT = 180
 
 # (audit ids, file, exact text to replace, replacement, what the mutation breaks)
 MUTATIONS = [
+    ("AUD-013", ".github/workflows/tests.yml", "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+     "actions/checkout@v4", "use a movable tag instead of a commit"),
     ("AUD-014", "settlebot/http.py", 'if p.scheme != "https" or not p.hostname:', "if not p.hostname:",
      "allow plain http URLs"),
     ("AUD-021", "settlebot/http.py", "        require_https(newurl)\n", "",
