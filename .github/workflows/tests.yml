@@ -35,6 +35,8 @@ jobs:
         run: python -m compileall -q settlebot tests
       - name: Unit tests
         run: python -m unittest discover -s tests -t . -v 2>&1 | tail -n 40
+      - name: Offline isolation (every network call blocked)
+        run: python scripts/offline_tests.py 2>&1 | tail -n 15
       - name: Example configs load and validate
         run: |
           python -c "from settlebot.config import load_config; load_config('config.example.toml'); load_config('ci/live-test.toml'); print('configs ok')"
