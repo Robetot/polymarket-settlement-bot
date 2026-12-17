@@ -523,3 +523,21 @@ class TestCli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMutationHarness(unittest.TestCase):
+    def test_mutation_log_names_each_failing_test_and_its_error(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "mutation_check", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                           "scripts", "mutation_check.py"))
+        mc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mc)
+        sep, dash = "=" * 70, "-" * 70
+        out = (f"F.E\n{sep}\nFAIL: test_a (tests.test_x.TestA.test_a)\n{dash}\nTraceback (most recent call last):\n"
+               f'  File "x.py", line 1, in test_a\nAssertionError: 1 != 2\n\n{sep}\n'
+               f"ERROR: test_b (tests.test_x.TestB)\n{dash}\nTraceback (most recent call last):\n"
+               f'  File "x.py", line 9\nsettlebot.http.HttpError: refusing non-https URL\n\n{dash}\n'
+               f"Ran 3 tests in 0.1s\n\nFAILED (failures=1, errors=1)\n")
+        self.assertEqual(mc.failures(out), ["FAIL TestA.test_a: AssertionError: 1 != 2",
+                                            "ERROR TestB.test_b: settlebot.http.HttpError: refusing non-https URL"])
