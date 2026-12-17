@@ -95,11 +95,31 @@ python3 -m settlebot -c config.toml manage         # fill/cancel/exit/settle onc
 python3 -m settlebot -c config.toml orders [--all] # open (or all) paper orders
 python3 -m settlebot -c config.toml positions      # open positions, cash, equity
 python3 -m settlebot -c config.toml report         # equity, fill rate, slippage, fees, win rate, skip reasons
+python3 -m settlebot -c config.toml backup [FILE]  # safe copy of the database, integrity-checked
 ```
 
 The paper account is SQLite at `data/settlebot.db` (`orders`, `fills`, `positions`,
 `cash_log`, `observations`), so you can also query it directly with `sqlite3`. Delete the
 file to reset the account to `risk.bankroll_usd`.
+
+Safety rails:
+
+- `run` takes a lock next to the database (`settlebot.db.lock`); a second `run` on the same
+  database exits with code 3 instead of doubling every paper order.
+- The config is checked at start (types, finite numbers, ranges, https URLs); a bad value stops
+  the bot with the key named. The PandaScore token is only ever sent to `api.pandascore.co`.
+- Every request is HTTPS-only (redirects included), bodies are capped at 20 MB, and error
+  messages never show query strings or tokens. Prices that are NaN, infinite or outside 0–1 are
+  rejected; malformed markets are skipped and counted in the scan line.
+- The database uses WAL mode, a schema version with automatic migrations, and scan
+  observations older than `observation_retention_days` (default 30) are deleted hourly.
+- The report labels results as hypothetical, values open positions at the last best bid, counts
+  early sells in the win rate, includes partial-sell P&L, and cross-checks cash and shares
+  against the cash log and fills ("books reconcile").
+
+CI: `.github/workflows/tests.yml` runs the offline tests on Python 3.11–3.13 on every push and
+pull request. The manual "Live paper test" now fails when tests, the scan, the session or the
+books check fail, instead of hiding it.
 
 ## Config
 
@@ -121,6 +141,9 @@ or a late UMA dispute can lose the bet. If you turn it on, it gets its own 3% ba
   shows the break-even win rate next to the real one.
 - One loss at 99¢ wipes out roughly 100 wins at 1¢ each. Judge the bot on a few hundred
   paper trades before considering anything else.
+- Simulation limits: fills ignore latency, our own market impact and real queue position;
+  maker fills are an estimate (`exchange.queue_credit`). Money uses floats rounded to cents and
+  5 dp fees, which is fine for paper results but not an accounting ledger.
 - Not covered yet: other central banks (SNB, RBA, BoC …), soccer (draws), spreads/totals,
   elections and other one-off events. Those show up as "no checker" in the report.
 

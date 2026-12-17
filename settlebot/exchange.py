@@ -28,7 +28,7 @@ import math
 import os
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from .fees import taker_fee
 from .polymarket import Market, OrderBook
@@ -81,6 +81,13 @@ CREATE INDEX IF NOT EXISTS obs_ts ON observations (ts);
 """
 
 EPS = 1e-9
+SCHEMA_VERSION = 2
+
+# Each entry upgrades a database from version i+1 to i+2 (version 1 = the original tables).
+MIGRATIONS = [
+    # v2: mark-to-market price for open positions (best bid at the last manage pass)
+    "ALTER TABLE positions ADD COLUMN mark REAL; ALTER TABLE positions ADD COLUMN mark_ts TEXT;",
+]
 
 
 def now_iso(now: datetime | None = None) -> str:
@@ -101,16 +108,46 @@ class PaperExchange:
     def __init__(self, path: str, starting_cash: float, fee_cfg: dict, queue_credit: float = 0.5):
         if path != ":memory:":
             os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-        self.db = sqlite3.connect(path)
+        self.path = path
+        self.db = sqlite3.connect(path, timeout=30)
         self.db.row_factory = sqlite3.Row
-        self.db.executescript(SCHEMA)
+        if path != ":memory:":
+            self.db.execute("PRAGMA journal_mode=WAL")   # a crash mid-write can't corrupt the file
+            self.db.execute("PRAGMA synchronous=FULL")
+        self.db.execute("PRAGMA busy_timeout=30000")     # `report` while `run` writes waits, doesn't fail
+        self._migrate()
         self.fee_cfg = fee_cfg
         self.queue_credit = queue_credit
         if self._acct("cash") is None:
+            if not (math.isfinite(starting_cash) and starting_cash > 0):
+                raise ValueError(f"starting cash must be a positive number, got {starting_cash!r}")
             self._set_acct("cash", starting_cash)
             self._set_acct("starting_cash", starting_cash)
             self._log_cash(starting_cash, "deposit (paper bankroll)")
+            self.db.commit()
         self._used: dict[str, tuple[str | None, dict[float, float]]] = {}
+
+    def _migrate(self) -> None:
+        ver = self.db.execute("PRAGMA user_version").fetchone()[0]
+        fresh = self.db.execute("SELECT COUNT(*) FROM sqlite_master WHERE name = 'account'").fetchone()[0] == 0
+        if ver > SCHEMA_VERSION:
+            raise RuntimeError(f"database schema v{ver} is newer than this code (v{SCHEMA_VERSION}); update the bot")
+        self.db.executescript(SCHEMA)
+        if fresh:
+            ver = 1
+        ver = max(ver, 1)
+        while ver < SCHEMA_VERSION:
+            cols = {r[1] for r in self.db.execute("PRAGMA table_info(positions)")}
+            for stmt in MIGRATIONS[ver - 1].split(";"):
+                stmt = stmt.strip()
+                if not stmt:
+                    continue
+                col = stmt.split("ADD COLUMN", 1)[1].split()[0] if "ADD COLUMN" in stmt else None
+                if col is None or col not in cols:
+                    self.db.execute(stmt)
+            ver += 1
+        self.db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        self.db.commit()
 
     # ------------------------------------------------------------------ account
     def _acct(self, key: str) -> float | None:
@@ -184,9 +221,76 @@ class PaperExchange:
         return float(self.db.execute(pq, pa).fetchone()[0]) + float(self.db.execute(oq, oa).fetchone()[0])
 
     def equity(self) -> float:
-        """Cash + open positions at cost (no mark-to-market)."""
+        """Cash + open positions at cost. Used for bet sizing (doesn't move with the book)."""
         r = self.db.execute("SELECT COALESCE(SUM(cost), 0) FROM positions WHERE status = 'open'").fetchone()
         return self.cash + float(r[0])
+
+    def marked_equity(self) -> tuple[float, int]:
+        """Cash + open shares valued at the last best bid (what selling now would roughly get, before
+        fees and depth). Positions never marked count at cost. Returns (equity, unmarked positions)."""
+        rows = self.db.execute("SELECT shares, cost, mark FROM positions WHERE status = 'open'").fetchall()
+        val, unmarked = 0.0, 0
+        for r in rows:
+            if r["mark"] is None:
+                val += r["cost"]
+                unmarked += 1 if r["shares"] > EPS else 0
+            else:
+                val += r["shares"] * r["mark"]
+        return self.cash + val, unmarked
+
+    def mark(self, book: OrderBook, now: datetime | None = None) -> None:
+        bid = book.bids[0].price if book.bids else None
+        self.db.execute("UPDATE positions SET mark = ?, mark_ts = ? WHERE token_id = ? AND status = 'open'",
+                        (bid if bid is not None else 0.0, now_iso(now), book.token_id))
+        self.db.commit()
+
+    def forget_books(self, keep: set[str]) -> None:
+        """Drop same-snapshot liquidity bookkeeping for tokens no longer in play (bounds memory)."""
+        for tok in list(self._used):
+            if tok not in keep:
+                del self._used[tok]
+
+    # ------------------------------------------------------------ housekeeping
+    def prune_observations(self, days: float, now: datetime | None = None) -> int:
+        if days <= 0:
+            return 0
+        cutoff = now_iso((now or datetime.now(timezone.utc)) - timedelta(days=days))
+        n = self.db.execute("DELETE FROM observations WHERE ts < ?", (cutoff,)).rowcount
+        self.db.commit()
+        return n
+
+    def reconcile(self) -> list[str]:
+        """Cross-check the books. Returns problems found (empty list = consistent)."""
+        bad: list[str] = []
+        log_sum = float(self.db.execute("SELECT COALESCE(SUM(delta), 0) FROM cash_log").fetchone()[0])
+        if abs(log_sum - self.cash) > 1e-6:
+            bad.append(f"cash ${self.cash:.6f} != sum of cash log ${log_sum:.6f}")
+        if self.cash < -1e-6:
+            bad.append(f"cash is negative: ${self.cash:.6f}")
+        for r in self.db.execute(
+                "SELECT p.token_id, p.shares, p.status, "
+                "COALESCE((SELECT SUM(CASE WHEN side='BUY' THEN size ELSE -size END) FROM fills f "
+                "WHERE f.token_id = p.token_id), 0) net FROM positions p"):
+            if r["status"] == "open" and abs(r["net"] - r["shares"]) > 1e-6:
+                bad.append(f"position {r['token_id'][:12]}: {r['shares']:.6f} shares but fills net {r['net']:.6f}")
+            if r["shares"] < -1e-9:
+                bad.append(f"position {r['token_id'][:12]}: negative shares {r['shares']:.6f}")
+        for r in self.db.execute("SELECT id, filled, size FROM orders WHERE filled > size + 1e-9"):
+            bad.append(f"order #{r['id']} filled {r['filled']} > size {r['size']}")
+        return bad
+
+    def backup(self, dest: str) -> str:
+        """Copy the database with SQLite's online backup API, then integrity-check the copy."""
+        os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
+        out = sqlite3.connect(dest)
+        try:
+            self.db.backup(out)
+            ok = out.execute("PRAGMA integrity_check").fetchone()[0]
+        finally:
+            out.close()
+        if ok != "ok":
+            raise RuntimeError(f"backup integrity check failed: {ok}")
+        return dest
 
     # ------------------------------------------------------------- fee helpers
     @staticmethod

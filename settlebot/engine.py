@@ -26,6 +26,8 @@ class ScanResult:
     in_band: int = 0
     traded: list[str] = field(default_factory=list)
     rows: list[dict] = field(default_factory=list)
+    errors: int = 0
+    malformed: int = 0
 
 
 @dataclass
@@ -35,6 +37,7 @@ class ManageResult:
     cancelled: int = 0
     exits: int = 0
     settled: int = 0
+    errors: int = 0
     notes: list[str] = field(default_factory=list)
 
 
@@ -68,9 +71,12 @@ class Engine:
             return cached[1]
         try:
             v = c.check(m, now)
-        except Exception as e:
-            log.exception("checker %s failed on %s", c.family, m.id)
+        except http.HttpError as e:  # source down or bad data: not a bug, just no verdict this time
+            log.warning("checker %s: source error on %s: %s", c.family, m.id, e)
             v = Verdict.unknown(f"checker error: {e}")
+        except Exception as e:  # a bug in a checker: log the traceback, never trade on it
+            log.exception("checker %s failed on %s", c.family, m.id)
+            v = Verdict.unknown(f"checker error: {type(e).__name__}: {e}")
         self._verdicts[m.id] = (now, v)
         return v
 
@@ -113,30 +119,49 @@ class Engine:
         for market_id, toks in tokens.items():
             res.markets += 1
             try:
-                m = self.gamma.market(market_id)
-            except http.HttpError as e:
-                res.notes.append(f"{market_id}: market fetch failed: {e}")
-                continue
-            if m is None:
-                continue
-            resolved = m.resolved_outcome
-            if resolved is not None:
-                res.settled += self.ex.settle(m, resolved, now)
-                res.notes.append(f"settled {m.question} -> {resolved}")
-                continue
-            if m.closed:
-                self.ex.cancel_market(m.id, "market closed, awaiting resolution", now)
-                continue
-            for tok in toks:
-                try:
-                    book = self.clob.book(tok)
-                except http.HttpError as e:
-                    res.notes.append(f"{market_id}: book fetch failed: {e}")
-                    continue
-                res.fills += len(self.ex.on_book(book, now))
-                res.cancelled += self._review_entries(m, tok, now)
-                res.exits += self._review_exit(m, tok, book, now)
+                self._manage_one(market_id, toks, res, now)
+            except Exception as e:  # one bad market must not stop the others being managed
+                res.errors += 1
+                res.notes.append(f"{market_id}: manage failed: {type(e).__name__}: {e}")
+                log.exception("manage failed on market %s", market_id)
+        self.ex.forget_books({t for ts in tokens.values() for t in ts})
+        self._prune_verdicts(now)
         return res
+
+    def _manage_one(self, market_id: str, toks: set[str], res: ManageResult, now: datetime) -> None:
+        try:
+            m = self.gamma.market(market_id)
+        except http.HttpError as e:
+            res.errors += 1
+            res.notes.append(f"{market_id}: market fetch failed: {e}")
+            return
+        if m is None:
+            return
+        resolved = m.resolved_outcome
+        if resolved is not None:
+            res.settled += self.ex.settle(m, resolved, now)
+            res.notes.append(f"settled {m.question} -> {resolved}")
+            return
+        if m.closed:
+            self.ex.cancel_market(m.id, "market closed, awaiting resolution", now)
+            return
+        for tok in toks:
+            try:
+                book = self.clob.book(tok)
+            except http.HttpError as e:
+                res.errors += 1
+                res.notes.append(f"{market_id}: book fetch failed: {e}")
+                continue
+            res.fills += len(self.ex.on_book(book, now))
+            self.ex.mark(book, now)
+            res.cancelled += self._review_entries(m, tok, now)
+            res.exits += self._review_exit(m, tok, book, now)
+
+    def _prune_verdicts(self, now: datetime) -> None:
+        """Keep the verdict cache bounded: drop entries older than a day."""
+        for k, (t, _) in list(self._verdicts.items()):
+            if (now - t).total_seconds() > 86400:
+                del self._verdicts[k]
 
     def _review_entries(self, m: Market, tok: str, now: datetime) -> int:
         """Cancel resting entry orders that no longer make sense."""
@@ -199,71 +224,80 @@ class Engine:
         markets = self.gamma.markets_ending_between(start, end)
         res = ScanResult(seen=len(markets))
         for m in markets:
-            pick = candidate_outcome(m, sc["min_price"], sc["max_price"])
-            if pick is None:
-                continue
-            res.in_band += 1
-            idx, outcome = pick
-            approx = m.best_ask if idx == 0 else (1 - m.best_bid if m.best_bid is not None else None)
-            if self.ex.has_activity(m.id):
-                self._note(res, m, outcome, approx, None, "skipped", "already in this market")
-                continue
-            checker = self._checker_for(m)
-            family = checker.family if checker else None
-            why = check_rules(m, now, rules, sc, family=family)
-            if why:
-                self._note(res, m, outcome, approx, family, "skipped", why)
-                continue
-            if checker is None:
-                self._note(res, m, outcome, approx, None, "skipped", "no checker for this market type")
-                continue
-            v = self._verdict(checker, m, now)
-            if v.status != Status.DECIDED:
-                self._note(res, m, outcome, approx, family, "skipped", f"{v.status.value}: {v.evidence}")
-                continue
-            if (v.winner or "").lower() != outcome.lower():
-                self._note(res, m, outcome, approx, family, "skipped",
-                           f"CONTRADICTION: source says {v.winner} won but market prices {outcome}: {v.evidence}")
-                continue
-            token = m.token_ids[idx]
             try:
-                book = self.clob.book(token)
-            except http.HttpError as e:
-                self._note(res, m, outcome, approx, family, "skipped", f"order book error: {e}")
-                continue
-            price, tif, post_only, expires = self._entry_price(m, book, now)
-            if price is None:
-                self._note(res, m, outcome, book.best_ask, family, "skipped",
-                           f"live best ask {book.best_ask} above max {sc['max_price']}")
-                continue
-            fee_ps = 0.0 if post_only else self._fee_per_share(m, price)
-            edge = 1.0 - price - fee_ps
-            if edge < risk["min_edge_after_fees"]:
-                self._note(res, m, outcome, book.best_ask, family, "skipped",
-                           f"edge {edge:.4f}/share after fees below minimum")
-                continue
-            budget = self._budget(m, family)
-            shares = math.floor(budget / (price + fee_ps) * 100) / 100
-            if budget < risk["min_bet_usd"] or (m.min_size and shares < m.min_size):
-                self._note(res, m, outcome, book.best_ask, family, "skipped", f"risk caps leave ${budget:.2f}")
-                continue
-            if self.dry_run:
-                self._note(res, m, outcome, book.best_ask, family, "would trade",
-                           f"{tif} BUY {shares:g} @ {price} (edge {edge:.4f}/sh); {v.evidence}")
-                res.traded.append(m.id)
-                continue
-            r = self.ex.place_order(m, token, outcome, family, "BUY", price, shares, book, tif=tif,
-                                    post_only=post_only, expires_at=expires, purpose="entry",
-                                    evidence=v.evidence, now=now)
-            desc = (f"{tif} BUY {shares:g} @ {price}: {r.status}, filled {r.filled:g}"
-                    + (f" avg {r.avg_price:.4f} fee {r.fees:.5f}" if r.filled else "")
-                    + (f" ({r.reason})" if r.reason else "") + f"; {v.evidence}")
-            decision = "traded" if r.filled > 0 else ("resting" if r.status in ("open", "partial") else "unfilled")
-            self._note(res, m, outcome, book.best_ask, family, decision, desc)
-            if r.filled > 0 or r.status in ("open", "partial"):
-                res.traded.append(m.id)
-            log.info("PAPER %s | %s | %s", m.question, outcome, desc)
+                self._scan_one(m, res, now, sc, rules, risk)
+            except Exception as e:  # a market that breaks the scan is logged and skipped
+                res.errors += 1
+                log.exception("scan failed on market %s", m.id)
+                self._note(res, m, None, None, None, "skipped", f"internal error: {type(e).__name__}: {e}")
+        res.malformed = getattr(self.gamma, "malformed", 0)
         return res
+
+    def _scan_one(self, m: Market, res: ScanResult, now: datetime, sc: dict, rules: dict, risk: dict) -> None:
+        pick = candidate_outcome(m, sc["min_price"], sc["max_price"])
+        if pick is None:
+            return
+        res.in_band += 1
+        idx, outcome = pick
+        approx = m.best_ask if idx == 0 else (1 - m.best_bid if m.best_bid is not None else None)
+        if self.ex.has_activity(m.id):
+            self._note(res, m, outcome, approx, None, "skipped", "already in this market")
+            return
+        checker = self._checker_for(m)
+        family = checker.family if checker else None
+        why = check_rules(m, now, rules, sc, family=family)
+        if why:
+            self._note(res, m, outcome, approx, family, "skipped", why)
+            return
+        if checker is None:
+            self._note(res, m, outcome, approx, None, "skipped", "no checker for this market type")
+            return
+        v = self._verdict(checker, m, now)
+        if v.status != Status.DECIDED:
+            self._note(res, m, outcome, approx, family, "skipped", f"{v.status.value}: {v.evidence}")
+            return
+        if (v.winner or "").lower() != outcome.lower():
+            self._note(res, m, outcome, approx, family, "skipped",
+                       f"CONTRADICTION: source says {v.winner} won but market prices {outcome}: {v.evidence}")
+            return
+        token = m.token_ids[idx]
+        try:
+            book = self.clob.book(token)
+        except http.HttpError as e:
+            self._note(res, m, outcome, approx, family, "skipped", f"order book error: {e}")
+            return
+        price, tif, post_only, expires = self._entry_price(m, book, now)
+        if price is None:
+            self._note(res, m, outcome, book.best_ask, family, "skipped",
+                       f"live best ask {book.best_ask} above max {sc['max_price']}")
+            return
+        fee_ps = 0.0 if post_only else self._fee_per_share(m, price)
+        edge = 1.0 - price - fee_ps
+        if edge < risk["min_edge_after_fees"]:
+            self._note(res, m, outcome, book.best_ask, family, "skipped",
+                       f"edge {edge:.4f}/share after fees below minimum")
+            return
+        budget = self._budget(m, family)
+        shares = math.floor(budget / (price + fee_ps) * 100) / 100
+        if budget < risk["min_bet_usd"] or (m.min_size and shares < m.min_size):
+            self._note(res, m, outcome, book.best_ask, family, "skipped", f"risk caps leave ${budget:.2f}")
+            return
+        if self.dry_run:
+            self._note(res, m, outcome, book.best_ask, family, "would trade",
+                       f"{tif} BUY {shares:g} @ {price} (edge {edge:.4f}/sh); {v.evidence}")
+            res.traded.append(m.id)
+            return
+        r = self.ex.place_order(m, token, outcome, family, "BUY", price, shares, book, tif=tif,
+                                post_only=post_only, expires_at=expires, purpose="entry",
+                                evidence=v.evidence, now=now)
+        desc = (f"{tif} BUY {shares:g} @ {price}: {r.status}, filled {r.filled:g}"
+                + (f" avg {r.avg_price:.4f} fee {r.fees:.5f}" if r.filled else "")
+                + (f" ({r.reason})" if r.reason else "") + f"; {v.evidence}")
+        decision = "traded" if r.filled > 0 else ("resting" if r.status in ("open", "partial") else "unfilled")
+        self._note(res, m, outcome, book.best_ask, family, decision, desc)
+        if r.filled > 0 or r.status in ("open", "partial"):
+            res.traded.append(m.id)
+        log.info("PAPER %s | %s | %s", m.question, outcome, desc)
 
     def _entry_price(self, m: Market, book: OrderBook, now: datetime):
         """(limit price, tif, post_only, expires_at) for an entry, or (None, ...) if too expensive."""

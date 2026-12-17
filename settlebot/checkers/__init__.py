@@ -16,11 +16,16 @@ REGISTRY = {
 }
 
 
+EXPERIMENTAL = {"news"}  # never on unless the config says enabled = true
+
+
 def build_checkers(cfg: dict) -> list[Checker]:
     out = []
     for name, cls in REGISTRY.items():
-        c = cfg.get(name, {})
-        if c.get("enabled", True):
+        c = cfg.get(name)
+        if c is None:
+            continue  # a family missing from the config is off
+        if c.get("enabled", name not in EXPERIMENTAL) is True:
             out.append(cls(c))
     return out
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -42,10 +43,19 @@ def parse_ts(v: Any) -> datetime | None:
 
 
 def _f(v: Any) -> float | None:
+    """Finite float or None (rejects NaN/Infinity, which float() would accept)."""
     try:
-        return float(v)
+        x = float(v)
     except (TypeError, ValueError):
         return None
+    return x if math.isfinite(x) else None
+
+
+def _prices(v: Any) -> list[float]:
+    out = [_f(x) for x in _loads(v, [])]
+    if any(x is None or not 0 <= x <= 1 for x in out):
+        raise ValueError("outcomePrices not all finite numbers in [0, 1]")
+    return out
 
 
 @dataclass
@@ -95,7 +105,7 @@ class Market:
             slug=d.get("slug") or "",
             description=d.get("description") or "",
             outcomes=[str(x) for x in _loads(d.get("outcomes"), [])],
-            outcome_prices=[float(x) for x in _loads(d.get("outcomePrices"), [])],
+            outcome_prices=_prices(d.get("outcomePrices")),
             token_ids=[str(x) for x in _loads(d.get("clobTokenIds"), [])],
             end_date=parse_ts(d.get("endDate")),
             game_start=parse_ts(d.get("gameStartTime")),
@@ -155,11 +165,22 @@ class OrderBook:
 
     @classmethod
     def from_clob(cls, token_id: str, d: dict) -> "OrderBook":
-        asks = sorted((Level(float(x["price"]), float(x["size"])) for x in d.get("asks") or []),
-                      key=lambda l: l.price)
-        bids = sorted((Level(float(x["price"]), float(x["size"])) for x in d.get("bids") or []),
-                      key=lambda l: -l.price)
-        return cls(token_id, asks, bids, d.get("timestamp"))
+        if not isinstance(d, dict):
+            raise ValueError("order book is not an object")
+
+        def levels(rows) -> list[Level]:
+            out = []
+            for x in rows or []:
+                p = _f(x.get("price")) if isinstance(x, dict) else None
+                s = _f(x.get("size")) if isinstance(x, dict) else None
+                if p is None or s is None or not 0 < p < 1 or s < 0:
+                    continue  # drop malformed levels rather than trade on them
+                out.append(Level(p, s))
+            return out
+        asks = sorted(levels(d.get("asks")), key=lambda l: l.price)
+        bids = sorted(levels(d.get("bids")), key=lambda l: -l.price)
+        ts = d.get("timestamp")
+        return cls(token_id, asks, bids, str(ts) if ts is not None else None)
 
     @property
     def best_ask(self) -> float | None:
@@ -182,11 +203,14 @@ class Gamma:
         self.timeout = timeout
         self.page_size = page_size
         self.max_pages = max_pages
+        self.malformed = 0      # rows skipped in the last scan because they didn't parse
+        self.truncated = False  # True if the last scan hit max_pages before an empty page
 
     def markets_ending_between(self, start: datetime, end: datetime) -> list[Market]:
         out: list[Market] = []
         seen: set[str] = set()
         offset = 0
+        self.malformed, self.truncated = 0, True
         for _ in range(self.max_pages):
             rows = http.get_json(f"{self.base}/markets", {
                 "active": "true",
@@ -199,22 +223,31 @@ class Gamma:
                 "offset": offset,
             }, timeout=self.timeout)
             if not isinstance(rows, list) or not rows:
+                self.truncated = False
                 break
             offset += len(rows)  # Gamma caps a page at 100 rows whatever limit we ask for
             for r in rows:
                 try:
                     m = Market.from_gamma(r)
-                except Exception as e:  # malformed row: skip, keep scanning
-                    log.debug("skip malformed market %s: %s", r.get("id"), e)
+                except Exception as e:  # malformed row: skip, keep scanning, but count it
+                    self.malformed += 1
+                    log.warning("skipped malformed market %s: %s", r.get("id") if isinstance(r, dict) else "?", e)
                     continue
                 if m.id not in seen:
                     seen.add(m.id)
                     out.append(m)
+        if self.truncated:
+            log.warning("market scan stopped at max_pages=%d; some markets were not read", self.max_pages)
         return out
 
     def market(self, market_id: str) -> Market | None:
         d = http.get_json(f"{self.base}/markets/{market_id}", timeout=self.timeout)
-        return Market.from_gamma(d) if isinstance(d, dict) and d.get("id") is not None else None
+        if not isinstance(d, dict) or d.get("id") is None:
+            return None
+        try:
+            return Market.from_gamma(d)
+        except Exception as e:
+            raise http.HttpError(f"market {market_id}: malformed data ({e})") from None
 
     def event(self, event_id: str) -> dict | None:
         d = http.get_json(f"{self.base}/events/{event_id}", timeout=self.timeout)
@@ -228,7 +261,10 @@ class Clob:
 
     def book(self, token_id: str) -> OrderBook:
         d = http.get_json(f"{self.base}/book", {"token_id": token_id}, timeout=self.timeout)
-        return OrderBook.from_clob(token_id, d)
+        try:
+            return OrderBook.from_clob(token_id, d)
+        except Exception as e:
+            raise http.HttpError(f"book {token_id[:12]}…: malformed data ({e})") from None
 
 
 def utcnow() -> datetime:

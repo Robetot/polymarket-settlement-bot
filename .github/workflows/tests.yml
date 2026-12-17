@@ -1,0 +1,47 @@
+name: Tests
+
+# Offline checks on every push and pull request. Needs no network, keys or secrets.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash   # bash -eo pipefail: a failing command in a pipe fails the step
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Byte-compile
+        run: python -m compileall -q settlebot tests
+      - name: Unit tests
+        run: python -m unittest discover -s tests -t . -v 2>&1 | tail -n 40
+      - name: Example configs load and validate
+        run: |
+          python -c "from settlebot.config import load_config; load_config('config.example.toml'); load_config('ci/live-test.toml'); print('configs ok')"
+      - name: Paper-only guard
+        run: |
+          # The project must never contain code that signs or posts real orders.
+          if grep -RInE "py_clob_client|post_order|create_order|private_key|/order[\"' ]" settlebot; then
+            echo "Found live-order code in settlebot/"; exit 1
+          fi
+          echo "no live-order code"

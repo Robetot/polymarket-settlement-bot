@@ -33,6 +33,12 @@ STOP = {"will", "the", "and", "for", "through", "continues", "continue", "effect
         "september", "october", "november", "december", "full", "any", "new", "with", "into", "from"}
 
 
+def domain_allowed(domain: str, allow: list[str]) -> bool:
+    """Exact domain or a real subdomain of it: 'uk.reuters.com' yes, 'evilreuters.com' no."""
+    d = domain.lower().strip().strip(".")
+    return any(d == a or d.endswith("." + a) for a in allow)
+
+
 def kind_of(q: str) -> str | None:
     if RE_CONTINUES.search(q):
         return "continues"
@@ -68,10 +74,14 @@ class NewsChecker(Checker):
         d = http.get_json(self.cfg["gdelt_url"], {
             "query": query, "mode": "artlist", "format": "json", "maxrecords": 75, "sort": "datedesc",
             "startdatetime": start.strftime("%Y%m%d%H%M%S"), "enddatetime": end.strftime("%Y%m%d%H%M%S")})
-        allow = {x.lower() for x in self.cfg.get("allowed_domains", [])}
-        hits = [a for a in (d or {}).get("articles", [])
-                if not allow or any((a.get("domain") or "").lower().endswith(x) for x in allow)]
-        return len(hits), [a.get("title", "")[:90] for a in hits[:3]]
+        if not isinstance(d, dict):
+            raise http.HttpError("GDELT: unexpected response shape")
+        arts = d.get("articles") or []
+        if not isinstance(arts, list):
+            raise http.HttpError("GDELT: articles is not a list")
+        allow = [x.lower().strip(".") for x in self.cfg.get("allowed_domains", [])]
+        hits = [a for a in arts if isinstance(a, dict) and (not allow or domain_allowed(a.get("domain") or "", allow))]
+        return len(hits), [str(a.get("title", ""))[:90] for a in hits[:3]]
 
     def check(self, m: Market, now: datetime) -> Verdict:
         kind, topic = kind_of(m.question), self._topic(m.question)

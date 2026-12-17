@@ -1,6 +1,7 @@
 # Copy to config.toml and edit. Anything left out falls back to the defaults in settlebot/config.py.
 mode = "paper"                 # only paper is supported; the bot has no real-order code
 db_path = "data/settlebot.db"
+observation_retention_days = 30   # delete scan observations older than this (0 = keep)
 log_level = "INFO"
 scan_interval_sec = 120
 manage_interval_sec = 60       # fill resting orders, run exits, settle

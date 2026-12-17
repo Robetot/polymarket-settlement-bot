@@ -10,6 +10,7 @@ happens; "No" on a touch market is decided only after the whole window has close
 """
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -90,14 +91,19 @@ class CryptoChecker(Checker):
         out: list[list] = []
         cursor = int(start.timestamp() * 1000)
         stop = int(end.timestamp() * 1000) - 1
-        while cursor <= stop:
+        for _ in range(50):  # hard cap: 50 pages = 50,000 candles, far more than any market window
+            if cursor > stop:
+                break
             rows = http.get_json(self.cfg["klines_url"], {
                 "symbol": symbol, "interval": interval, "startTime": cursor, "endTime": stop,
                 "limit": 1000})
-            if not rows:
+            if not isinstance(rows, list) or not rows:
                 break
             out.extend(rows)
-            cursor = int(rows[-1][0]) + 1
+            nxt = int(rows[-1][0]) + 1
+            if nxt <= cursor:
+                break  # no progress: stop instead of looping
+            cursor = nxt
             if len(rows) < 1000:
                 break
         return out
@@ -121,8 +127,11 @@ class CryptoChecker(Checker):
             rows += self.klines(symbol, "1m", start, upto)
         if not rows:
             return None, None, start
-        hi = max(float(r[2]) for r in rows)
-        lo = min(float(r[3]) for r in rows)
+        highs = [float(r[2]) for r in rows]
+        lows = [float(r[3]) for r in rows]
+        if not all(math.isfinite(x) and x > 0 for x in highs + lows):
+            raise ValueError("non-finite or non-positive candle prices")
+        hi, lo = max(highs), min(lows)
         return hi, lo, upto
 
     # -- logic --------------------------------------------------------------
