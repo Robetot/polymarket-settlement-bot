@@ -9,16 +9,18 @@ from unittest import mock
 
 from settlebot import http
 from settlebot.checkers import Status, Verdict
-from settlebot.checkers.central_bank import CentralBankChecker, market_condition, parse_change_bps
+from settlebot.checkers.central_bank import (CentralBankChecker, boe_title_rate, market_condition,
+                                            parse_boj_change, parse_change_bps)
 from settlebot.checkers.crypto import CryptoChecker, window_from_question
 from settlebot.checkers.esports import EsportsChecker
+from settlebot.checkers.news import NewsChecker, key_names
 from settlebot.checkers.sports import SportsChecker
 from settlebot.config import DEFAULTS, Config
 from settlebot.engine import Engine
 from settlebot.fees import taker_fee
-from settlebot.ledger import Ledger
+from settlebot.exchange import PaperExchange
 from settlebot.polymarket import Market, OrderBook, parse_ts
-from settlebot.risk import bet_budget, simulate_fill
+from settlebot.risk import bet_budget
 from settlebot.rules import candidate_outcome, check_rules
 
 FIX = os.path.join(os.path.dirname(__file__), "fixtures")
@@ -264,6 +266,101 @@ class TestCentralBank(unittest.TestCase):
         self.assertEqual((v.status, v.winner), (Status.DECIDED, "Yes"))
 
 
+class TestCentralBankMore(unittest.TestCase):
+    BOJ_HOLD = ("<html><h1>Statement on Monetary Policy</h1><p>The Bank will encourage the uncollateralized "
+                "overnight call rate to remain at around 0.75 percent.</p></html>")
+    BOJ_HIKE = ("<html><h1>Statement on Monetary Policy</h1><p>The Bank will encourage the uncollateralized "
+                "overnight call rate to remain at around 1.0 percent. ... the Bank decided to change the "
+                "guideline from around 0.75 percent to around 1.0 percent.</p></html>")
+
+    def test_boj_parse(self):
+        self.assertEqual(parse_boj_change(self.BOJ_HOLD), 0)
+        self.assertEqual(parse_boj_change(self.BOJ_HIKE), 25)
+        self.assertIsNone(parse_boj_change("<p>Bank of Japan press conference</p>"))
+
+    def test_boe_title_and_vote(self):
+        self.assertEqual(boe_title_rate("Bank rate increased to 4% - November 2026 Monetary Policy Summary"), 4.0)
+        self.assertEqual(boe_title_rate("Bank rate maintained at 3.75% - September 2026 Monetary Policy Summary"),
+                         3.75)
+        self.assertEqual(parse_change_bps("the MPC voted by a majority of 6-3 to increase Bank Rate by 0.25 "
+                                          "percentage points, to 4%."), 25)
+
+    def test_boj_check(self):
+        m = Market.from_gamma(gamma_market(question="Bank of Japan increases rates by 25 bps after December 2026 "
+                                           "meeting?", endDate="2026-12-18T00:00:00Z", description="BoJ"))
+        cb = CentralBankChecker(DEFAULTS["checkers"]["central_bank"])
+        self.assertTrue(cb.matches(m))
+        # Dec 18 JST statement: first URL tried is k261218a.htm
+        calls = []
+
+        def fake_get(url, *a, **k):
+            calls.append(url)
+            if url.endswith("k261218a.htm"):
+                return self.BOJ_HIKE.encode()
+            raise http.HttpError("404")
+        with mock.patch.object(http, "get", side_effect=fake_get):
+            v = cb.check(m, datetime(2026, 12, 18, 4, tzinfo=UTC))
+        self.assertEqual((v.status, v.winner), (Status.DECIDED, "Yes"))
+        self.assertTrue(calls[0].startswith("https://www.boj.or.jp/en/mopo/mpmdeci/state_2026/"))
+        # before 11:00 JST on the 18th nothing on that day is tried, so it isn't decided
+        with mock.patch.object(http, "get", side_effect=http.HttpError("404")):
+            v = cb.check(m, datetime(2026, 12, 17, 20, tzinfo=UTC))
+        self.assertEqual(v.status, Status.UNDECIDED)
+
+    def test_boe_check_falls_back_to_title(self):
+        rss = (b"<rss><channel>"
+               b"<item><title>Bank rate increased to 4% - December 2026 Monetary Policy Summary and Minutes</title>"
+               b"<link>https://www.bankofengland.co.uk/monetary-policy-summary-and-minutes/2026/december-2026</link>"
+               b"<pubDate>Thu, 17 Dec 2026 12:00:00 GMT</pubDate></item>"
+               b"<item><title>Bank rate maintained at 3.75% - November 2026 Monetary Policy Summary</title>"
+               b"<link>https://www.bankofengland.co.uk/monetary-policy-summary-and-minutes/2026/november-2026</link>"
+               b"<pubDate>Thu, 05 Nov 2026 12:00:00 GMT</pubDate></item></channel></rss>")
+        m = Market.from_gamma(gamma_market(question="Bank of England increases rates by 25 bps after December 2026 "
+                                           "meeting?", endDate="2026-12-17T12:00:00Z", description="BoE"))
+        cb = CentralBankChecker(DEFAULTS["checkers"]["central_bank"])
+        with mock.patch.object(http, "get", side_effect=[rss, b"<html>no decision sentence</html>"]):
+            v = cb.check(m, datetime(2026, 12, 17, 15, tzinfo=UTC))
+        self.assertEqual((v.status, v.winner), (Status.DECIDED, "Yes"))
+
+
+class TestNews(unittest.TestCase):
+    def news(self):
+        c = dict(DEFAULTS["checkers"]["news"])
+        c["enabled"] = True
+        return NewsChecker(c)
+
+    def market(self):
+        return Market.from_gamma(gamma_market(question="US x Iran ceasefire continues through December 15?",
+                                              endDate="2026-12-15T00:00:00Z",
+                                              description="consensus of credible reporting"))
+
+    def test_off_by_default_and_matches(self):
+        from settlebot.checkers import build_checkers
+        self.assertNotIn("news", [c.family for c in build_checkers(DEFAULTS["checkers"])])
+        self.assertTrue(self.news().matches(self.market()))
+        self.assertEqual(key_names("US x Iran ceasefire continues through December 15?"), ["Iran"])
+
+    def test_waits_for_grace(self):
+        v = self.news().check(self.market(), datetime(2026, 12, 15, 6, tzinfo=UTC))
+        self.assertEqual(v.status, Status.UNDECIDED)
+
+    def test_no_news_decides_status_quo(self):
+        with mock.patch.object(http, "get_json", return_value={"articles": []}):
+            v = self.news().check(self.market(), datetime(2026, 12, 16, tzinfo=UTC))
+        self.assertEqual((v.status, v.winner), (Status.DECIDED, "Yes"))
+
+    def test_any_hit_is_unknown(self):
+        hit = {"articles": [{"domain": "reuters.com", "title": "Iran ceasefire violated, officials say"}]}
+        with mock.patch.object(http, "get_json", return_value=hit):
+            v = self.news().check(self.market(), datetime(2026, 12, 16, tzinfo=UTC))
+        self.assertEqual(v.status, Status.UNKNOWN)
+
+    def test_red_flag_exempt_only_for_news(self):
+        m, c, now = self.market(), cfg(), datetime(2026, 12, 16, tzinfo=UTC)
+        self.assertIsNotNone(check_rules(m, now, c["rules"], c["scan"], family="crypto"))
+        self.assertIsNone(check_rules(m, now, c["rules"], c["scan"], family="news"))
+
+
 class TestRisk(unittest.TestCase):
     def test_budget_caps(self):
         r = DEFAULTS["risk"]
@@ -271,76 +368,217 @@ class TestRisk(unittest.TestCase):
         self.assertEqual(bet_budget(r, open_total=0, open_event=35, open_family=0), 5.0)
         self.assertEqual(bet_budget(r, open_total=500, open_event=0, open_family=0), 0.0)
 
-    def test_fill_walks_book(self):
-        m = Market.from_gamma(gamma_market())
-        book = OrderBook.from_clob("111", {"asks": [{"price": "0.999", "size": "1000"},
-                                                    {"price": "0.993", "size": "10"},
-                                                    {"price": "0.992", "size": "8"}], "bids": []})
-        f = simulate_fill(book, m, 20.0, 0.998, DEFAULTS["fees"])
-        self.assertEqual([p for p, _ in f.levels], [0.992, 0.993])
-        self.assertAlmostEqual(f.shares, 18.0)
-        self.assertLessEqual(f.cost + f.fee, 20.0)
+
+def book(asks=(), bids=(), ts="1"):
+    return OrderBook.from_clob("111", {"asks": [{"price": str(p), "size": str(s)} for p, s in asks],
+                                       "bids": [{"price": str(p), "size": str(s)} for p, s in bids], "timestamp": ts})
+
+
+class TestExchange(unittest.TestCase):
+    def setUp(self):
+        self.m = Market.from_gamma(gamma_market())
+        self.ex = PaperExchange(":memory:", 1000.0, DEFAULTS["fees"])
+
+    def buy(self, price, size, bk, **kw):
+        return self.ex.place_order(self.m, "111", "Yes", "crypto", "BUY", price, size, bk, **kw)
+
+    def test_taker_walks_book_with_fees(self):
+        bk = book(asks=[(0.992, 8), (0.993, 10), (0.999, 1000)])
+        r = self.buy(0.995, 20, bk, tif="FAK")
+        self.assertAlmostEqual(r.filled, 18)
+        self.assertEqual(r.status, "cancelled")  # FAK remainder cancelled
+        fee = taker_fee(8, 0.992, True, self.m.fee_schedule) + taker_fee(10, 0.993, True, self.m.fee_schedule)
+        self.assertAlmostEqual(r.fees, fee, places=5)
+        self.assertAlmostEqual(self.ex.cash, 1000 - (8 * 0.992 + 10 * 0.993) - fee, places=6)
+        self.assertAlmostEqual(self.ex.position("111")["shares"], 18)
+
+    def test_same_snapshot_liquidity_not_reused(self):
+        bk = book(asks=[(0.992, 10)])
+        self.assertAlmostEqual(self.buy(0.992, 10, bk, tif="FAK").filled, 10)
+        self.assertEqual(self.buy(0.992, 10, bk, tif="FAK").filled, 0)
+
+    def test_fok_and_post_only_and_min_size_reject(self):
+        bk = book(asks=[(0.992, 8)], bids=[(0.98, 50)])
+        self.assertEqual(self.buy(0.992, 10, bk, tif="FOK").status, "rejected")
+        self.assertEqual(self.buy(0.992, 6, bk, post_only=True).status, "rejected")
+        self.assertEqual(self.buy(0.99, 2, bk).status, "rejected")
+        self.assertEqual(self.ex.cash, 1000.0)
+
+    def test_tick_rounding_and_cash_reservation(self):
+        bk = book(asks=[(0.995, 100)], bids=[(0.98, 50)])
+        r = self.buy(0.98159, 500, bk, tif="GTC")  # tick 0.001 -> 0.981, rests
+        o = self.ex.open_orders()[0]
+        self.assertEqual((r.status, o["price"]), ("open", 0.981))
+        self.assertGreater(self.ex.reserved_cash(), 490)
+        self.assertEqual(self.buy(0.981, 600, bk).status, "rejected")  # not enough free cash
+
+    def test_resting_fill_when_ask_crosses(self):
+        self.buy(0.985, 50, book(asks=[(0.995, 100)], bids=[(0.98, 10)]), tif="GTC")
+        fills = self.ex.on_book(book(asks=[(0.984, 30), (0.99, 100)], bids=[(0.98, 10)], ts="2"))
+        self.assertEqual(len(fills), 1)
+        o = self.ex.open_orders()[0]
+        self.assertEqual((o["status"], o["filled"]), ("partial", 30))
+        f = self.ex.db.execute("SELECT * FROM fills").fetchone()
+        self.assertEqual((f["price"], f["liquidity"], f["fee"]), (0.985, "maker", 0.0))  # our price, no fee
+
+    def test_resting_fill_through_queue(self):
+        self.buy(0.98, 20, book(asks=[(0.995, 100)], bids=[(0.98, 100)]), tif="GTC")  # 100 ahead of us
+        self.ex.on_book(book(asks=[(0.995, 100)], bids=[(0.98, 0.0001)], ts="2"))   # level emptied
+        o = self.ex.open_orders()[0]  # credit 0.5 * 100 = 50 traded: queue gone, nothing for us yet
+        self.assertEqual(o["filled"], 0)
+        self.ex.on_book(book(asks=[(0.995, 100)], bids=[(0.98, 0.0001)], ts="3"))
+        self.ex.db.execute("UPDATE orders SET level_size = 60, queue_ahead = 0")
+        self.ex.on_book(book(asks=[(0.995, 100)], bids=[(0.98, 0)], ts="4"))       # 60 shrink -> 30 credit
+        self.assertEqual(self.ex.db.execute("SELECT status, filled FROM orders").fetchone()[:], ("filled", 20))
+
+    def test_gtd_expiry_and_cancel_release_cash(self):
+        now = datetime(2026, 12, 21, 12, tzinfo=UTC)
+        self.buy(0.98, 100, book(asks=[(0.995, 100)]), tif="GTD", expires_at=now + timedelta(minutes=5), now=now)
+        self.assertLess(self.ex.available_cash(), 1000)
+        self.ex.on_book(book(asks=[(0.995, 100)], ts="2"), now + timedelta(minutes=6))
+        self.assertEqual(self.ex.open_orders(), [])
+        self.assertAlmostEqual(self.ex.available_cash(), 1000)
+
+    def test_sell_and_settle(self):
+        self.buy(0.99, 100, book(asks=[(0.99, 100)]), tif="FAK")
+        sell = self.ex.place_order(self.m, "111", "Yes", "crypto", "SELL", 0.995, 40, book(bids=[(0.996, 25)], ts="2"),
+                                   tif="FAK")
+        self.assertAlmostEqual(sell.filled, 25)
+        self.assertEqual(sell.avg_price, 0.996)
+        self.assertEqual(self.ex.place_order(self.m, "111", "Yes", "crypto", "SELL", 0.99, 80,
+                                             book(bids=[(0.99, 100)], ts="3")).status, "rejected")  # only 75 left
+        pos = self.ex.position("111")
+        self.assertAlmostEqual(pos["shares"], 75)
+        self.assertGreater(pos["realized"], 0)
+        self.assertEqual(self.ex.settle(self.m, "Yes"), 1)
+        pos = self.ex.position("111")
+        self.assertEqual(pos["status"], "settled")
+        cost_all = 100 * 0.99 + taker_fee(100, 0.99, True, self.m.fee_schedule)
+        proceeds = 25 * 0.996 - taker_fee(25, 0.996, True, self.m.fee_schedule)
+        self.assertAlmostEqual(pos["realized"], proceeds + 75 - cost_all, places=6)
+        self.assertAlmostEqual(self.ex.cash, 1000 - cost_all + proceeds + 75, places=6)
+
+    def test_loss_and_split(self):
+        self.buy(0.99, 100, book(asks=[(0.99, 100)]), tif="FAK")
+        self.ex.settle(self.m, "50-50")
+        self.assertAlmostEqual(self.ex.position("111")["payout"], 50)
 
 
 class FakeGamma:
-    def __init__(self, rows, resolved=None):
-        self.rows, self.resolved = rows, resolved
+    def __init__(self, rows, current=None):
+        self.rows, self.current = rows, current
 
     def markets_ending_between(self, start, end):
         return [Market.from_gamma(r) for r in self.rows]
 
     def market(self, mid):
-        return Market.from_gamma(self.resolved) if self.resolved else None
+        return Market.from_gamma(self.current or self.rows[0])
 
 
 class FakeClob:
+    def __init__(self, asks=((0.992, 5000),), bids=((0.99, 5000),)):
+        self.asks, self.bids, self.n = asks, bids, 0
+
     def book(self, token):
-        return OrderBook.from_clob(token, {"asks": [{"price": "0.992", "size": "5000"}], "bids": []})
+        self.n += 1
+        return OrderBook.from_clob(token, {"asks": [{"price": str(p), "size": str(s)} for p, s in self.asks],
+                                           "bids": [{"price": str(p), "size": str(s)} for p, s in self.bids],
+                                           "timestamp": str(self.n)})
 
 
 class StubChecker:
     family = "crypto"
 
-    def __init__(self, winner):
-        self.winner = winner
+    def __init__(self, winner, status=Status.DECIDED):
+        self.winner, self.status = winner, status
 
     def matches(self, m):
         return True
 
     def check(self, m, now):
-        return Verdict(Status.DECIDED, self.winner, "stub evidence")
+        return Verdict(self.status, self.winner, "stub evidence")
 
 
 class TestEngine(unittest.TestCase):
     now = datetime(2026, 12, 21, 12, tzinfo=UTC)
 
-    def test_trade_then_settle(self):
-        led = Ledger(":memory:")
-        eng = Engine(cfg(), led, FakeGamma([gamma_market()], gamma_market(closed=True, outcomePrices="[\"1\",\"0\"]")),
-                     FakeClob(), [StubChecker("Yes")])
+    def engine(self, checker, gamma=None, clob=None, c=None, dry=False):
+        c = c or cfg()
+        ex = PaperExchange(":memory:", c["risk"]["bankroll_usd"], c["fees"])
+        return Engine(c, ex, gamma or FakeGamma([gamma_market()]), clob or FakeClob(), [checker], dry_run=dry), ex
+
+    def test_buy_then_settle(self):
+        resolved = gamma_market(closed=True, outcomePrices="[\"1\",\"0\"]")
+        eng, ex = self.engine(StubChecker("Yes"), FakeGamma([gamma_market()], resolved))
         res = eng.scan(self.now)
         self.assertEqual(res.traded, ["1001"])
-        t = led.open_trades()[0]
-        self.assertEqual(t["outcome"], "Yes")
-        self.assertAlmostEqual(t["avg_price"], 0.992)
+        pos = ex.open_positions()[0]
+        self.assertEqual(pos["outcome"], "Yes")
+        self.assertAlmostEqual(pos["cost"] / pos["shares"], 0.992 * (1 + 0.07 * 0.008), places=5)
+        self.assertLessEqual(pos["cost"], 20.0 + 1e-9)  # 2% of $1000
         self.assertEqual(eng.scan(self.now).traded, [])  # no double buy
-        self.assertEqual(eng.settle(), 1)
-        t = led.all_trades()[0]
-        self.assertEqual(t["status"], "won")
-        self.assertAlmostEqual(t["pnl"], t["shares"] - t["cost"] - t["fee"])
+        mres = eng.manage(self.now)
+        self.assertEqual(mres.settled, 1)
+        pos = ex.db.execute("SELECT * FROM positions").fetchone()
+        self.assertEqual(pos["status"], "settled")
+        self.assertAlmostEqual(pos["realized"], pos["bought"] - (pos["bought"] * 0.992 + pos["fees"]), places=6)
 
     def test_contradiction_is_skipped(self):
-        led = Ledger(":memory:")
-        eng = Engine(cfg(), led, FakeGamma([gamma_market()]), FakeClob(), [StubChecker("No")])
+        eng, ex = self.engine(StubChecker("No"))
         res = eng.scan(self.now)
         self.assertEqual(res.traded, [])
         self.assertIn("CONTRADICTION", res.rows[0]["reason"])
 
-    def test_dry_run_writes_nothing(self):
-        led = Ledger(":memory:")
-        eng = Engine(cfg(), led, FakeGamma([gamma_market()]), FakeClob(), [StubChecker("Yes")], dry_run=True)
-        self.assertEqual(eng.scan(self.now).traded, ["1001"])
-        self.assertEqual(led.all_trades(), [])
+    def test_dry_run_places_nothing(self):
+        eng, ex = self.engine(StubChecker("Yes"), dry=True)
+        res = eng.scan(self.now)
+        self.assertEqual(res.rows[0]["decision"], "would trade")
+        self.assertEqual(ex.db.execute("SELECT COUNT(*) FROM orders").fetchone()[0], 0)
+
+    def test_maker_entry_rests_then_cancels_when_unconfirmed(self):
+        c = cfg()
+        c.raw["entry"]["mode"] = "maker"
+        chk = StubChecker("Yes")
+        eng, ex = self.engine(chk, c=c, clob=FakeClob(asks=((0.995, 100),), bids=((0.988, 100),)))
+        res = eng.scan(self.now)
+        self.assertEqual(res.rows[0]["decision"], "resting")
+        o = ex.open_orders()[0]
+        self.assertEqual((o["price"], o["post_only"], o["tif"]), (0.989, 1, "GTD"))
+        chk.status, chk.winner = Status.UNKNOWN, None
+        eng._verdicts.clear()
+        self.assertEqual(eng.manage(self.now).cancelled, 1)
+        self.assertEqual(ex.open_orders(), [])
+        self.assertAlmostEqual(ex.available_cash(), 1000.0)
+
+    def test_emergency_exit_on_dispute(self):
+        eng, ex = self.engine(StubChecker("Yes"))
+        eng.scan(self.now)
+        disputed = gamma_market(umaResolutionStatuses="[\"proposed\", \"disputed\"]")
+        eng.gamma = FakeGamma([gamma_market()], disputed)
+        eng.clob = FakeClob(bids=((0.9, 5000),))
+        mres = eng.manage(self.now)
+        self.assertEqual(mres.exits, 1)
+        pos = ex.db.execute("SELECT * FROM positions").fetchone()
+        self.assertEqual(pos["status"], "closed")
+        self.assertLess(pos["realized"], 0)
+        o = ex.db.execute("SELECT * FROM orders WHERE side = 'SELL'").fetchone()
+        self.assertEqual((o["purpose"], o["tif"]), ("exit", "FAK"))
+
+    def test_no_entry_when_ask_above_max(self):
+        eng, ex = self.engine(StubChecker("Yes"), clob=FakeClob(asks=((0.999, 5000),)))
+        res = eng.scan(self.now)
+        self.assertEqual(res.traded, [])
+        self.assertIn("above max", res.rows[0]["reason"])
+
+    def test_report_runs(self):
+        from settlebot.report import report
+        resolved = gamma_market(closed=True, outcomePrices="[\"1\",\"0\"]")
+        eng, ex = self.engine(StubChecker("Yes"), FakeGamma([gamma_market()], resolved))
+        eng.scan(self.now)
+        eng.manage(self.now)
+        out = report(ex)
+        self.assertIn("won 1", out)
+        self.assertIn("taker fills: 1", out)
 
 
 if __name__ == "__main__":

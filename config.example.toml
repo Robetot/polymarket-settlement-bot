@@ -1,9 +1,9 @@
 # Copy to config.toml and edit. Anything left out falls back to the defaults in settlebot/config.py.
-mode = "paper"                 # only paper is supported; the bot has no order-placing code
+mode = "paper"                 # only paper is supported; the bot has no real-order code
 db_path = "data/settlebot.db"
 log_level = "INFO"
 scan_interval_sec = 120
-settle_interval_sec = 600
+manage_interval_sec = 60       # fill resting orders, run exits, settle
 
 [scan]
 horizon_hours = 24             # only markets settling within this many hours
@@ -19,6 +19,7 @@ red_flag_phrases = [
 ]
 skip_uma_statuses = ["disputed", "challenged"]
 max_resolution_lag_hours = 72
+red_flag_exempt_families = ["news"]   # news markets always use "credible reporting" wording
 
 [risk]
 bankroll_usd = 1000
@@ -29,6 +30,21 @@ max_event_fraction = 0.04      # all markets of one event together
 max_family_fraction = 0.10     # e.g. all crypto bets together (they move as one)
 max_open_fraction = 0.50
 min_edge_after_fees = 0.001    # 0.1c per share after fees
+family_fraction_overrides = { news = 0.03 }
+
+[entry]
+mode = "taker"                 # taker: cross the spread now and pay the fee; maker: rest a post-only bid
+slippage_ticks = 0             # taker may pay this many ticks above the best ask
+taker_tif = "FAK"              # FAK = fill what's there, cancel the rest; FOK = all or nothing
+maker_ttl_min = 60             # maker bids expire after this many minutes (or at the market end)
+
+[exit]
+recheck_sec = 600              # re-run the result check on held positions this often
+emergency_min_price = 0.50     # on a dispute or contradicting source, sell down to this bid
+take_profit_bid = 0            # e.g. 0.999 to sell early and free the cash; 0 = hold to settlement
+
+[exchange]
+queue_credit = 0.5             # share of queue shrink counted as trades for resting orders
 
 [fees]
 default_rate = 0.05            # used only when a fee-enabled market has no feeSchedule
@@ -48,3 +64,8 @@ pandascore_token_env = "PANDASCORE_TOKEN"
 
 [checkers.central_bank]
 enabled = true
+
+[checkers.news]
+enabled = false                # EXPERIMENTAL: ceasefire / "by <date>" markets from absence of news
+grace_hours = 12
+lookback_days = 7

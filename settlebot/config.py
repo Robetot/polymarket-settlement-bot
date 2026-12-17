@@ -12,7 +12,7 @@ DEFAULTS: dict[str, Any] = {
     "db_path": "data/settlebot.db",
     "log_level": "INFO",
     "scan_interval_sec": 120,
-    "settle_interval_sec": 600,
+    "manage_interval_sec": 60,  # match resting orders, run exits, settle resolved markets
     "api": {
         "gamma_url": "https://gamma-api.polymarket.com",
         "clob_url": "https://clob.polymarket.com",
@@ -42,6 +42,8 @@ DEFAULTS: dict[str, Any] = {
         ],
         "skip_uma_statuses": ["disputed", "challenged"],
         "max_resolution_lag_hours": 72,  # skip if endDate passed more than this long ago
+        # News markets always say "consensus of credible reporting"; their checker handles that risk.
+        "red_flag_exempt_families": ["news"],
     },
     "risk": {
         "bankroll_usd": 1000.0,
@@ -52,6 +54,26 @@ DEFAULTS: dict[str, Any] = {
         "max_family_fraction": 0.10,  # cap per checker family (e.g. all crypto bets together)
         "max_open_fraction": 0.50,    # cap on total open exposure
         "min_edge_after_fees": 0.001, # (1 - price) - fee per share must beat this
+        # Smaller caps for weaker evidence (fraction of bankroll across the whole family).
+        "family_fraction_overrides": {"news": 0.03},
+    },
+    "entry": {
+        # taker: cross the spread now (FAK = fill what's there, cancel the rest), paying the taker fee.
+        # maker: rest a post-only bid one tick above the best bid (no fee) for maker_ttl_min minutes.
+        "mode": "taker",
+        "slippage_ticks": 0,          # how many ticks above the best ask a taker order may pay
+        "taker_tif": "FAK",           # FAK or FOK
+        "maker_ttl_min": 60,
+    },
+    "exit": {
+        "recheck_sec": 600,           # re-run the result check on held positions this often
+        "emergency_min_price": 0.50,  # on a dispute or contradicting source, sell down to this bid
+        "take_profit_bid": 0,         # >0: sell early when the best bid reaches this (e.g. 0.999)
+    },
+    "exchange": {
+        # Share of each shrink in the queue ahead of a resting order that counts as trades
+        # (the rest is treated as cancels). Lower = more conservative maker fills.
+        "queue_credit": 0.5,
     },
     "fees": {
         # Polymarket taker fee: shares * rate * (p * (1 - p)) ** exponent, rounded to 5 dp.
@@ -79,6 +101,23 @@ DEFAULTS: dict[str, Any] = {
             "enabled": True,
             "fed_rss": "https://www.federalreserve.gov/feeds/press_monetary.xml",
             "ecb_rss": "https://www.ecb.europa.eu/rss/press.html",
+            "boe_rss": "https://www.bankofengland.co.uk/rss/news",
+            "boj_statement_base": "https://www.boj.or.jp/en/mopo/mpmdeci",
+        },
+        "news": {
+            # EXPERIMENTAL and off: confirms only the status-quo side of deadline markets
+            # (ceasefire holds / thing did not happen) from the absence of news in GDELT.
+            "enabled": False,
+            "gdelt_url": "https://api.gdeltproject.org/api/v2/doc/doc",
+            "grace_hours": 12,
+            "lookback_days": 7,
+            "allowed_domains": ["reuters.com", "apnews.com", "bbc.co.uk", "bbc.com", "aljazeera.com",
+                                "nytimes.com", "washingtonpost.com", "ft.com", "bloomberg.com"],
+            "topics": [
+                {"match": "ceasefire|truce", "break_terms": [
+                    "ceasefire collapse", "ceasefire violated", "ceasefire broken", "airstrike", "airstrikes",
+                    "missile strike", "resumed fighting", "attack"]},
+            ],
         },
     },
 }

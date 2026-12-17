@@ -23,7 +23,7 @@ def candidate_outcome(m: Market, min_price: float, max_price: float) -> tuple[in
     return None
 
 
-def check_rules(m: Market, now: datetime, cfg: dict, scan_cfg: dict) -> str | None:
+def check_rules(m: Market, now: datetime, cfg: dict, scan_cfg: dict, family: str | None = None) -> str | None:
     """Return a skip reason, or None if the market passes."""
     if m.closed or not m.active:
         return "not active"
@@ -40,6 +40,8 @@ def check_rules(m: Market, now: datetime, cfg: dict, scan_cfg: dict) -> str | No
     bad = set(cfg["skip_uma_statuses"])
     if any(s in bad for s in m.uma_statuses):
         return f"resolution dispute ({','.join(m.uma_statuses)})"
+    if family in set(cfg.get("red_flag_exempt_families", [])):
+        return None
     text = f"{m.question}\n{m.description}".lower()
     for phrase in cfg["red_flag_phrases"]:
         if phrase.lower() in text:

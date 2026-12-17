@@ -4,6 +4,7 @@ from .base import Checker, Status, Verdict
 from .central_bank import CentralBankChecker
 from .crypto import CryptoChecker
 from .esports import EsportsChecker
+from .news import NewsChecker
 from .sports import SportsChecker
 
 REGISTRY = {
@@ -11,6 +12,7 @@ REGISTRY = {
     "sports": SportsChecker,
     "esports": EsportsChecker,
     "central_bank": CentralBankChecker,
+    "news": NewsChecker,  # experimental, off by default
 }
 
 
