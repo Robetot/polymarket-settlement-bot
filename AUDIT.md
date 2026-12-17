@@ -34,7 +34,9 @@ python3 scripts/mutation_check.py                    # breaks each safeguard on 
 `mutation_check.py` copies the repo to a temp folder, applies one deliberate bug at a time to a
 safeguard below, and runs the suite. "killed" means a test failed, so that safeguard is guarded.
 It includes one harmless control edit that must survive, to show the harness can report a
-survivor. Under each caught mutation the log names the tests that failed and the error each raised. Last run: 42 of 42 mutations killed, control survived (`audit/mutation-log.txt`, commit `42de395`).
+survivor. Under each caught mutation the log names the tests that failed and the error each raised. Last run: 66 of 66 mutations killed, control survived (`audit/mutation-log.txt`, commit `5a43857` on branch `claude/scan-coverage`; the earlier 42-mutation run was at `42de395`).
+
+The wider market scan (branch `claude/scan-coverage`) has its own offline verification register: `audit/SCAN-VERIFICATION.md`.
 Writing it found two tests that did not really guard their fix (kline no-progress stop and the
 backup integrity check); both tests were strengthened before that run.
 
@@ -88,7 +90,7 @@ backup integrity check); both tests were strengthened before that run.
 | 019 | Gamma, CLOB, GDELT and Binance responses are shape-checked; any checker exception becomes "unknown", never a trade | `polymarket.py`, `checkers/news.py`, `checkers/crypto.py`, `engine.py`: `_verdict` | `test_aud019_checker_exception_becomes_unknown_not_trade` (mutation: caught) | No full schema for ESPN, PandaScore and central-bank pages; they rely on the "unknown" fallback |
 | 029 | Same as 019 (duplicate) | Same as 019 | Same as 019 | Same as 019 |
 | 031 | Scan output shows malformed rows and markets that errored; report shows the books check | `__main__.py`: `print_scan`; `report.py` | `test_aud030_*`, `test_aud034_reconcile_catches_tampering` | No separate data-quality report |
-| 059 | Targeted mutation check of the audit safeguards (42 mutations, all caught) | `scripts/mutation_check.py`, `audit/mutation-log.txt` | the script itself | No full-codebase mutation testing tool |
+| 059 | Targeted mutation check of the audit safeguards (42 mutations at the audit; 66 after the scan verification, all caught) | `scripts/mutation_check.py`, `audit/mutation-log.txt` | the script itself | No full-codebase mutation testing tool |
 
 ## Not an issue (2)
 

@@ -1,0 +1,24 @@
+scan verification  commit 5a438576f30a  old = main 00cc3101aaa2  python 3.13.18  x86_64  2026-12-17 19:17:29Z
+window 2026-12-16 12:00Z .. 2026-12-19 12:00Z (48h back, 24h ahead); synthetic server, no network; median of 3 runs, each in a fresh process
+modelled network = pages x 0.38s (live run #3: 100 pages in about 38s)
+
+data  scanner  expect   read   miss extra dupes  cut? miss12h pages  cpu s wall s  py MB +rss MB  net s
+-------------------------------------------------------------------------------------------------------
+9.9k  old        9900   9900      0     0     0    no       0    99   0.20   0.20   24.8    23.4   37.6
+9.9k  branch     9900   9900      0     0     0    no       0    99   0.18   0.18   24.8    23.8   37.6
+9.9k  sliced     9900   9900      0     0     0    no       0   111   0.24   0.24   24.8    24.4   42.2
+
+30k   old       29990  10000  19990     0     0   yes    6732   100   0.19   0.19   25.1    20.1   38.0
+30k   branch    29990  29990      0     0     0    no       0   300   0.60   0.61   75.6    72.9  114.0
+30k   sliced    29990  29990      0     0     0    no       0   313   0.53   0.53   75.7    73.6  118.9
+
+45k   old       45000  10000  35000     0     0   yes   11733   100   0.15   0.16   25.1    19.2   38.0
+45k   branch    45000  30000  15000     0     0   yes    5040   300   0.87   0.87   75.7    70.8  114.0
+45k   sliced    45000  32524  12476     0     0   yes       0   330   0.62   0.63   81.9    81.2  125.4
+
+cut? = the scanner reported it stopped before the end (a warning in the bot's log).
+miss12h = missed markets that end within 12 hours of now, the ones most likely to be decided.
+cpu s / wall s = the bot's own time: time spent inside the synthetic server is subtracted.
+py MB = peak Python allocations while scanning (tracemalloc, separate untimed pass);
++rss MB = growth of the process's peak memory during the timed scan (Linux VmHWM, reset first).
+result: PASS: no extra or duplicate markets; every shortfall reported

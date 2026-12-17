@@ -2,8 +2,13 @@
 
 Handles three families (Yes/No outcomes, description must name Binance):
   * "above X on <date>"        -> close of the 1m candle at the market's endDate
+    (also "greater than X"; "below X" / "less than X" use the same candle)
   * "between X and Y on <date>" -> same candle
   * "reach X" / "dip to X" over a date window -> any 1m High >= X / Low <= X in the window
+
+Questions with negation or inclusive wording ("not", "at least", "or equal"...) or with both
+"above" and "below" are left unknown, as are above/below questions whose rules don't say
+higher/lower than.
 
 Decided only from candles that have fully closed. A touch decides "Yes" as soon as it
 happens; "No" on a touch market is decided only after the whole window has closed.
@@ -34,7 +39,8 @@ MONTHS = {m: i for i, m in enumerate(
      "september", "october", "november", "december"], start=1)}
 
 NUM = r"\$?([\d][\d,]*(?:\.\d+)?)\s*(k)?"
-RE_ABOVE = re.compile(rf"\babove\s+{NUM}", re.I)
+RE_ABOVE = re.compile(rf"\b(?:above|greater than)\s+{NUM}", re.I)
+RE_BELOW = re.compile(rf"\b(?:below|less than)\s+{NUM}", re.I)
 RE_BETWEEN = re.compile(rf"\bbetween\s+{NUM}\s+and\s+{NUM}", re.I)
 RE_REACH = re.compile(rf"\b(reach|hit)\s+{NUM}", re.I)
 RE_DIP = re.compile(rf"\bdip\s+to\s+{NUM}", re.I)
@@ -42,6 +48,10 @@ RE_RANGE = re.compile(r"\b(january|february|march|april|may|june|july|august|sep
                       r"november|december)\s+(\d{1,2})(?:\s*[-–]\s*(?:(january|february|march|april|may|"
                       r"june|july|august|september|october|november|december)\s+)?(\d{1,2}))?", re.I)
 RE_ET_TIME = re.compile(r"\b(\d{1,2}):(\d{2})\s*(am|pm|a\.m\.|p\.m\.)?\s*(?:in the\s+)?ET\b", re.I)
+# Wording the parser does not model: negation, inclusive bounds, "or more"-style tails.
+# Any of these in the question makes the verdict unknown rather than risk reading it backwards.
+RE_HEDGE = re.compile(r"\b(?:not|never|or equal|equal to|at least|at most|no more than|no less than|"
+                      r"or more|or less|or higher|or lower|or above|or below)\b|n't\b", re.I)
 RE_PAIR =re.compile(r"\b([A-Z]{2,10})\s*/?\s*USDT\b")
 
 
@@ -140,6 +150,10 @@ class CryptoChecker(Checker):
         if not sym or m.end_date is None:
             return Verdict.unknown("no asset or end date")
         q = m.question
+        if RE_HEDGE.search(q):
+            return Verdict.unknown("question has negation or inclusive wording the parser does not model")
+        if RE_ABOVE.search(q) and RE_BELOW.search(q):
+            return Verdict.unknown("question says both above and below")
         try:
             if (b := RE_BETWEEN.search(q)):
                 lo, hi = _num(b.group(1), b.group(2)), _num(b.group(3), b.group(4))
@@ -147,7 +161,14 @@ class CryptoChecker(Checker):
                                       f"{sym} close in [{lo:g}, {hi:g}]", edges=(lo, hi))
             if (a := RE_ABOVE.search(q)):
                 x = _num(a.group(1), a.group(2))
+                if not re.search(r"\b(higher|greater) than\b|\babove\b", m.description, re.I):
+                    return Verdict.unknown("question says above but the rules don't say higher than")
                 return self._close_at(m, now, sym, lambda c: c > x, f"{sym} close > {x:g}", edges=(x,))
+            if (lt := RE_BELOW.search(q)):
+                x = _num(lt.group(1), lt.group(2))
+                if not re.search(r"\b(lower|less) than\b|\bbelow\b", m.description, re.I):
+                    return Verdict.unknown("question says below but the rules don't say lower than")
+                return self._close_at(m, now, sym, lambda c: c < x, f"{sym} close < {x:g}", edges=(x,))
             if (r := RE_REACH.search(q)):
                 return self._touch(m, now, sym, _num(r.group(2), r.group(3)), up=True)
             if (d := RE_DIP.search(q)):

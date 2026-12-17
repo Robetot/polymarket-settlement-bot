@@ -20,7 +20,7 @@ DEFAULTS: dict[str, Any] = {
         "clob_url": "https://clob.polymarket.com",
         "timeout_sec": 15,
         "page_size": 100,  # Gamma's keyset pages hold at most 100 markets
-        "max_pages": 100,  # up to 10,000 markets per scan
+        "max_pages": 300,  # up to 30,000 markets per scan (live run #3 found more than 10,000 in the window)
     },
     "scan": {
         # Markets whose endDate is within [now - lookback_hours, now + horizon_hours].

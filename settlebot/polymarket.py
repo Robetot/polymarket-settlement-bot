@@ -98,6 +98,8 @@ class Market:
         series_slug = ev.get("seriesSlug")
         if not series_slug and isinstance(ev.get("series"), list) and ev["series"]:
             series_slug = ev["series"][0].get("slug")
+        if d.get("id") is None or str(d.get("id")).strip() == "":
+            raise ValueError("market has no id")
         return cls(
             id=str(d.get("id")),
             question=d.get("question") or "",
@@ -197,6 +199,12 @@ class OrderBook:
         return sh, usd
 
 
+# Gamma's keyset list documents snake_case sort fields but live run #3 refused "volume_num";
+# the market JSON itself says "volumeNum". Try each once, remember the first that works,
+# and read unsorted if none does.
+SORT_FIELDS = ("volumeNum", "volume_num")
+
+
 class Gamma:
     def __init__(self, base_url: str, timeout: float = 15, page_size: int = 500, max_pages: int = 10):
         self.base = base_url.rstrip("/")
@@ -204,7 +212,11 @@ class Gamma:
         self.page_size = page_size
         self.max_pages = max_pages
         self.malformed = 0      # rows skipped in the last scan because they didn't parse
+        self.sort: str | None = None  # sort field Gamma accepted, found on the first scan
+        self._sorts = list(SORT_FIELDS)
         self.truncated = False  # True if the last scan hit max_pages before an empty page
+        self.out_of_window = 0  # rows dropped in the last scan: endDate missing or outside the window
+        self.wrong_window = 0   # ... of which had a valid endDate outside it (server ignored the filter)
 
     def markets_ending_between(self, start: datetime, end: datetime) -> list[Market]:
         """Every open market ending in [start, end], read with Gamma's cursor pages.
@@ -212,32 +224,62 @@ class Gamma:
         Gamma's plain /markets refuses offsets of 2100 and more (HTTP 422, "use /markets/keyset"),
         so a busy day could never be read in full that way. /markets/keyset returns
         {"markets": [...], "next_cursor": "..."} and the cursor goes back as after_cursor;
-        the last page has no next_cursor. A failed page raises, so a scan is never silently short.
+        the last page has no next_cursor. A failed page, an unexpected response shape, a cursor
+        that is not a string or does not advance all raise, so a scan is never silently short;
+        an empty page that still carries a cursor is followed, not taken as the end.
         """
-        out: list[Market] = []
+        self.malformed = self.out_of_window = self.wrong_window = 0
         seen: set[str] = set()
+        out, complete, _ = self._walk(start, end, self.max_pages, seen)
+        self.truncated = not complete
+        if self.truncated:
+            log.warning("market scan stopped at max_pages=%d; some markets were not read", self.max_pages)
+        self._warn_out_of_window()
+        return out
+
+    def _warn_out_of_window(self) -> None:
+        if self.out_of_window:
+            log.warning("Gamma returned %d markets outside the requested end-date window; dropped them "
+                        "(the server may be ignoring end_date_min/max)", self.out_of_window)
+
+    def _walk(self, start: datetime, end: datetime, max_pages: int, seen: set[str]
+              ) -> tuple[list[Market], bool, int]:
+        """One keyset walk over [start, end]: (new markets, read to the last page?, pages read).
+
+        Rows whose endDate is missing or outside [start, end] are dropped and counted in
+        out_of_window, so a server that ignores the date filter cannot flood the scan.
+        """
+        lo, hi = start.replace(microsecond=0), end.replace(microsecond=0)  # what the query asks for
+        out: list[Market] = []
         cursor: str | None = None
         params: dict = {
             "closed": "false",
-            "end_date_min": start.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "end_date_max": end.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "order": "volume_num",       # busiest first, so a page cap drops the quietest markets
-            "ascending": "false",
+            "end_date_min": lo.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "end_date_max": hi.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "limit": min(self.page_size, 100),  # keyset allows 1-100
         }
-        self.malformed, self.truncated = 0, True
-        for page in range(self.max_pages):
+        if self._sorts:                  # busiest first, so a page cap drops the quietest markets
+            params.update(order=self._sorts[0], ascending="false")
+        for page in range(max_pages):
             q = dict(params, after_cursor=cursor) if cursor else params
-            try:
-                d = http.get_json(f"{self.base}/markets/keyset", q, timeout=self.timeout)
-            except http.HttpError as e:
-                if page == 0 and "order" in params and "HTTP 422" in str(e):
-                    # sort field not accepted: read unsorted rather than not at all
-                    log.warning("Gamma refused the sort order (%s); reading markets unsorted", e)
-                    params.pop("order"); params.pop("ascending")
-                    d = http.get_json(f"{self.base}/markets/keyset", params, timeout=self.timeout)
-                else:
-                    raise
+            while True:
+                try:
+                    d = http.get_json(f"{self.base}/markets/keyset", q, timeout=self.timeout)
+                    break
+                except http.HttpError as e:
+                    if not (page == 0 and "order" in params and "HTTP 422" in str(e)):
+                        raise
+                    # sort field not accepted: try the next one, then read unsorted rather than not at all
+                    refused = self._sorts.pop(0)
+                    if self._sorts:
+                        params["order"] = self._sorts[0]
+                    else:
+                        params.pop("order"); params.pop("ascending")
+                    log.warning("Gamma refused sort field %r; %s", refused,
+                                f"trying {params['order']!r}" if "order" in params else "reading markets unsorted")
+                    q = params
+            if page == 0:
+                self.sort = params.get("order")
             if not isinstance(d, dict) or not isinstance(d.get("markets"), list):
                 raise http.HttpError(f"Gamma keyset page {page + 1}: unexpected response shape")
             for r in d["markets"]:
@@ -247,17 +289,22 @@ class Gamma:
                     self.malformed += 1
                     log.warning("skipped malformed market %s: %s", r.get("id") if isinstance(r, dict) else "?", e)
                     continue
+                if m.end_date is None or not lo <= m.end_date <= hi:
+                    self.out_of_window += 1
+                    self.wrong_window += m.end_date is not None  # dated, but not what was asked for
+                    continue
                 if m.id not in seen:
                     seen.add(m.id)
                     out.append(m)
             nxt = d.get("next_cursor")
-            if not d["markets"] or not isinstance(nxt, str) or not nxt or nxt == cursor:
-                self.truncated = False
-                break
+            if nxt is None or nxt == "":  # the last page has no cursor
+                return out, True, page + 1
+            if not isinstance(nxt, str):
+                raise http.HttpError(f"Gamma keyset page {page + 1}: next_cursor is not a string")
+            if nxt == cursor:
+                raise http.HttpError(f"Gamma keyset page {page + 1}: cursor did not advance")
             cursor = nxt
-        if self.truncated:
-            log.warning("market scan stopped at max_pages=%d; some markets were not read", self.max_pages)
-        return out
+        return out, False, max_pages
 
     def market(self, market_id: str) -> Market | None:
         d = http.get_json(f"{self.base}/markets/{market_id}", timeout=self.timeout)
