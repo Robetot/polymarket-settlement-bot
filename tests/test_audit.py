@@ -50,7 +50,7 @@ class TestHttp(unittest.TestCase):
         with self.assertRaises(http.HttpError):
             http.get("file:///etc/passwd")
 
-    def test_aud014_redirect_to_http_refused(self):
+    def test_aud021_redirect_to_http_refused(self):
         h = http._HttpsOnlyRedirect()
         req = urllib.request.Request("https://a.example/x")
         with self.assertRaises(http.HttpError):
@@ -64,7 +64,7 @@ class TestHttp(unittest.TestCase):
         self.assertIn("Bearer s3cret", str(same.header_items()))
         self.assertNotIn("s3cret", str(other.header_items()))
 
-    def test_aud021_secrets_not_in_error_messages(self):
+    def test_aud047_secrets_not_in_error_messages(self):
         url = "https://user:pw@api.example.com/v1/x?token=s3cret&key=abc"
         self.assertEqual(http.redact(url), "https://api.example.com/v1/x?…")
         with mock.patch.object(http._OPENER, "open", side_effect=TimeoutError()), \
@@ -73,7 +73,7 @@ class TestHttp(unittest.TestCase):
                 http.get("https://api.example.com/v1/x", {"token": "s3cret"}, retries=2)
         self.assertNotIn("s3cret", str(cm.exception))
 
-    def test_aud047_body_size_capped(self):
+    def test_aud005_body_size_capped(self):
         with self.assertRaises(http.HttpError):
             http._read_capped(FakeResp(b"x" * 11), 10)
         with self.assertRaises(http.HttpError):
