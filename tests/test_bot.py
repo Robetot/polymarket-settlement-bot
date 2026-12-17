@@ -377,7 +377,7 @@ class TestNews(unittest.TestCase):
 
 
 class TestGammaPaging(unittest.TestCase):
-    START, END = datetime(2026, 12, 16, tzinfo=UTC), datetime(2026, 12, 18, tzinfo=UTC)
+    START, END = datetime(2026, 12, 20, tzinfo=UTC), datetime(2026, 12, 23, tzinfo=UTC)  # gamma_market ends Dec 22
 
     def test_reads_every_cursor_page_past_the_old_offset_wall(self):
         # 2,350 markets: more than Gamma's plain /markets lets you reach by offset (2,100)
