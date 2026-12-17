@@ -1,4 +1,4 @@
-mutation check  commit f78c715  python 3.13.18  2026-12-17 13:41:19Z
+mutation check  commit 67c1da1  python 3.13.18  2026-12-17 13:42:06Z
 baseline (no mutation): tests pass  0.3s
 killed            AUD-014  settlebot/http.py                      allow plain http URLs
 killed            AUD-021  settlebot/http.py                      follow redirects to http
@@ -11,6 +11,7 @@ killed            AUD-030  settlebot/polymarket.py                skip malformed
 killed            AUD-015  settlebot/checkers/news.py             accept look-alike news domains
 killed            AUD-020  settlebot/checkers/__init__.py         turn experimental checkers on by default
 SURVIVED          AUD-018  settlebot/checkers/crypto.py           loop forever on a stuck kline page   <-- UNEXPECTED
+killed            AUD-018  settlebot/checkers/crypto.py           remove the 50-page kline cap
 killed            AUD-003  settlebot/config.py                    skip bankroll validation
 killed            AUD-003  settlebot/config.py                    accept NaN / Infinity in the config
 killed            AUD-017  settlebot/config.py                    send the PandaScore token to any host
@@ -18,7 +19,7 @@ killed            AUD-004  settlebot/exchange.py                  don't commit t
 killed            AUD-009  settlebot/exchange.py                  no WAL journal
 killed            AUD-010  settlebot/exchange.py                  don't record the schema version
 killed            AUD-034  settlebot/exchange.py                  skip the cash reconciliation
-SURVIVED          AUD-054  settlebot/exchange.py                  skip the backup integrity check   <-- UNEXPECTED
+killed            AUD-054  settlebot/exchange.py                  skip the backup integrity check
 killed            AUD-006  settlebot/exchange.py                  never prune observations
 killed            AUD-022  settlebot/exchange.py                  value open positions at cost
 killed            AUD-055  settlebot/exchange.py                  never free order-book bookkeeping
@@ -35,4 +36,4 @@ killed            AUD-057  settlebot/__main__.py                  schedule with 
 killed            AUD-052  settlebot/__main__.py                  never flag repeated failures
 killed            AUD-002  .github/workflows/live-paper-test.yml  let `cmd | tee` hide failures
 
-33 mutations of safeguards, 1 control; unexpected results: 2
+34 mutations of safeguards, 1 control; unexpected results: 1

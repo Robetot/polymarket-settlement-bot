@@ -170,7 +170,7 @@ class TestCheckers(unittest.TestCase):
 
     def test_aud018_klines_stops_when_a_page_does_not_advance(self):
         c = CryptoChecker(DEFAULTS["checkers"]["crypto"])
-        stuck = [[0, "1", "2", "0.5", "1"]]  # open time never advances
+        stuck = [[0, "1", "2", "0.5", "1"]] * 1000  # a full page whose open time never advances
         with mock.patch.object(http, "get_json", return_value=stuck) as g:
             c.klines("BTCUSDT", "1m", datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 1, 2, tzinfo=UTC))
         self.assertEqual(g.call_count, 1)
